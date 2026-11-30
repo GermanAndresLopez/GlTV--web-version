@@ -732,12 +732,14 @@ main { padding-top: var(--topbar-h); }
 .source-item.unavailable { opacity: .55; }
 .source-item .badge-multi { background: var(--surface1); color: var(--subtext); }
 .source-item .star + .srv-status, .source-item .srv-status:last-child { margin-left: auto; }
-.source-check { display: flex; align-items: center; gap: 8px; color: var(--subtext); font-size: 13px; margin: 0 0 10px; }
-.spinner-mini {
-  width: 14px; height: 14px; border-radius: 50%;
-  border: 2px solid var(--surface1); border-top-color: var(--accent);
-  animation: spin .8s linear infinite;
+.source-check {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  text-align: center; padding: 28px 12px; margin: 0 0 10px;
+  border: 1px dashed var(--surface1); border-radius: 10px;
+  color: var(--subtext); font-size: 13px;
 }
+.source-check strong { color: var(--text, #fff); font-size: 15px; }
+.source-check[hidden], .source-list[hidden] { display: none; }
 
 /* Aviso "Siguiente episodio en 10 s" */
 .next-up {

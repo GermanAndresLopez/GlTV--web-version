@@ -21,7 +21,6 @@ const CACHE_MAX_AGE = 12 * 60 * 60 * 1000; // 12 h, igual que el widget
 // idKind: "tmdb" (id numérico) o "imdb" (tt...).
 // lang: "latino" = verificado (Vimeus sirve audio latino); "multi" = el reproductor
 // ofrece varios idiomas pero no está verificado que haya latino para cada título.
-// noSandbox: el reproductor detecta el atributo sandbox del iframe y se niega a cargar.
 // urlAnime solo existe en Vimeus; el resto reproduce anime con su URL de series.
 const SERVERS = [
   { name: "Vimeus",    lang: "latino",  idKind: "tmdb",
@@ -43,19 +42,19 @@ const SERVERS = [
   { name: "RiveStream", lang: "", idKind: "tmdb",
     urlMovie: "https://rivestream.app/embed?type=movie&id={id}",
     urlTv:    "https://rivestream.app/embed?type=tv&id={id}&season={s}&episode={e}" },
-  { name: "VidSrc.cc", lang: "", noSandbox: true, idKind: "imdb",
+  { name: "VidSrc.cc", lang: "", idKind: "imdb",
     urlMovie: "https://vidsrc.cc/v2/embed/movie/{id}?autoPlay=true",
     urlTv:    "https://vidsrc.cc/v2/embed/tv/{id}/{s}/{e}?autoPlay=true" },
-  { name: "VidSrc.net", lang: "", noSandbox: true, idKind: "imdb",
+  { name: "VidSrc.net", lang: "", idKind: "imdb",
     urlMovie: "https://vidsrc.net/embed/movie/{id}?ds_lang=es",
     urlTv:    "https://vidsrc.net/embed/tv/{id}/{s}/{e}?ds_lang=es" },
-  { name: "Embed.su",  lang: "", noSandbox: true, idKind: "imdb",
+  { name: "Embed.su",  lang: "", idKind: "imdb",
     urlMovie: "https://embed.su/embed/movie/{id}",
     urlTv:    "https://embed.su/embed/tv/{id}/{s}/{e}" },
-  { name: "2Embed",    lang: "", noSandbox: true, idKind: "imdb",
+  { name: "2Embed",    lang: "", idKind: "imdb",
     urlMovie: "https://www.2embed.cc/embed/{id}",
     urlTv:    "https://www.2embed.cc/embedtv/{id}&s={s}&e={e}" },
-  { name: "AutoEmbed", lang: "", noSandbox: true, idKind: "imdb",
+  { name: "AutoEmbed", lang: "", idKind: "imdb",
     urlMovie: "https://autoembed.to/movie/imdb/{id}",
     urlTv:    "https://autoembed.to/tv/imdb/{id}-{s}-{e}" },
 ];
@@ -706,6 +705,7 @@ async function openSourceModal(type, rawId, title, poster, season, ep, descripti
   state.chosenSource = -1;
   state.serverStatus = null;
   state.userPicked = false;
+  state.checking = !opts.autoplay; // el modal queda bloqueado hasta terminar la comprobación
   addToWatchHistory({ imdbId: rawId, title, poster, type, season: media.season, ep: media.ep });
   renderSourceModal();
   if (!opts.autoplay) {
@@ -738,8 +738,6 @@ async function openSourceModal(type, rawId, title, poster, season, ep, descripti
     checkServers(media).then((st) => { if (state.pendingMedia === media) { state.serverStatus = st; renderSourceModal(); } });
     return;
   }
-  state.checking = true;
-  renderSourceModal();
   const statuses = await checkServers(media);
   if (state.pendingMedia !== media) return;
   state.checking = false;
@@ -778,8 +776,9 @@ function renderSourceModal() {
   $("sourceSub").textContent = m.type === "movie" ? "Película" : `T${m.season} · E${m.ep} · ${m.type === "anime" ? "Anime" : "Serie"}`;
   $("sourceDesc").textContent = m.description || "";
   $("sourceDesc").hidden = !m.description;
-  $("sourceCheck").hidden = !state.checking;
-
+  const checking = !!state.checking;
+  $("sourceCheck").hidden = !checking;
+  $("sourceList").hidden = checking;
   const list = $("sourceList");
   list.innerHTML = "";
   const preferred = sourcePrefs[m.imdbId];
@@ -805,7 +804,7 @@ function renderSourceModal() {
     list.appendChild(btn);
   });
 
-  const hasChoice = state.chosenSource >= 0 && buildSourceUrl(state.chosenSource, m) !== "";
+  const hasChoice = !checking && state.chosenSource >= 0 && buildSourceUrl(state.chosenSource, m) !== "";
   $("sourcePlay").disabled = !hasChoice;
   $("sourcePrefer").disabled = !hasChoice || !m.imdbId;
   $("sourceBrowser").disabled = !hasChoice;
@@ -814,29 +813,12 @@ function renderSourceModal() {
 // ============ REPRODUCTOR ============
 let nowPlaying = null;   // { key } → entrada del historial que recibe el progreso
 let trailerMode = false; // el overlay está mostrando un tráiler de YouTube
-let currentPlayUrl = "";
 let nextEp = null;       // { s, e } del episodio siguiente al que suena (o null)
 let nextUpTimer = null;  // cuenta atrás de 10 s
 let nextUpShown = false; // ya se mostró el aviso para este episodio
 
-const SANDBOX = "allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock";
-// Con protección: bloquea popups y redirecciones de la página principal (la publicidad típica).
-// Hay reproductores que detectan el sandbox y se niegan a cargar → noSandbox, o botón 🛡 para quitarla.
-let shieldOn = store.get("shield", true);
-
-function loadPlayerFrame(url, serverIdx) {
-  const frame = $("playerFrame");
-  const useShield = shieldOn && serverIdx >= 0 && !SERVERS[serverIdx].noSandbox;
-  if (useShield) frame.setAttribute("sandbox", SANDBOX);
-  else frame.removeAttribute("sandbox");
-  frame.src = url;
-  const btn = $("playerShield");
-  btn.hidden = serverIdx < 0;
-  btn.textContent = useShield ? "🛡 Protegido" : (SERVERS[serverIdx]?.noSandbox ? "🛡 No compatible" : "🛡 Sin protección");
-  btn.title = SERVERS[serverIdx]?.noSandbox
-    ? "Este servidor no funciona con protección anti-popups"
-    : "Bloquea popups y redirecciones. Si el video no carga, desactívala.";
-  btn.disabled = !!SERVERS[serverIdx]?.noSandbox;
+function loadPlayerFrame(url) {
+  $("playerFrame").src = url;
 }
 
 function playChosen() {
@@ -846,13 +828,12 @@ function playChosen() {
   if (!url) return;
   nowPlaying = { key: m.historyKey || m.imdbId };
   trailerMode = false;
-  currentPlayUrl = url;
   cancelNextUp();
   nextUpShown = false;
   $("playerSources").hidden = false;
   $("playerNextServer").hidden = false;
   $("playerTitle").textContent = m.title + (m.type !== "movie" ? ` · T${m.season} E${m.ep}` : "") + ` — ${SERVERS[state.chosenSource].name}`;
-  loadPlayerFrame(url, state.chosenSource);
+  loadPlayerFrame(url);
   $("playerOverlay").hidden = false;
   $("sourceOverlay").hidden = true;
   document.body.style.overflow = "hidden";
@@ -976,9 +957,7 @@ function playTrailer(ytId, title) {
   $("playerSources").hidden = true;
   $("playerNextServer").hidden = true;
   $("playerNextEp").hidden = true;
-  $("playerShield").hidden = true;
   $("playerTitle").textContent = "Tráiler — " + title;
-  $("playerFrame").removeAttribute("sandbox");
   $("playerFrame").src = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1`;
   $("playerOverlay").hidden = false;
   document.body.style.overflow = "hidden";
@@ -1560,11 +1539,7 @@ function setupEvents() {
   $("playerNextEp").addEventListener("click", playNextEpisode);
   $("nextUpNow").addEventListener("click", playNextEpisode);
   $("nextUpCancel").addEventListener("click", cancelNextUp);
-  $("playerShield").addEventListener("click", () => {
-    shieldOn = !shieldOn;
-    store.set("shield", shieldOn);
-    if (currentPlayUrl && !trailerMode) loadPlayerFrame(currentPlayUrl, state.chosenSource);
-  });
+
 
   // Escape cierra en cascada: reproductor → fuentes → detalle → búsqueda (como el widget)
   document.addEventListener("keydown", (e) => {

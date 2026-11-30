@@ -138,7 +138,11 @@
     <h2 class="source-title" id="sourceTitle"></h2>
     <p class="source-sub" id="sourceSub"></p>
     <p class="source-desc" id="sourceDesc"></p>
-    <p class="source-check" id="sourceCheck" hidden><span class="spinner-mini"></span> Comprobando qué servidores tienen este título…</p>
+    <div class="source-check" id="sourceCheck" role="status" aria-live="polite" hidden>
+      <div class="spinner"></div>
+      <strong>Comprobando servidores disponibles…</strong>
+      <span>Un momento, estamos verificando cuáles tienen este título.</span>
+    </div>
     <div class="source-list" id="sourceList"></div>
     <div class="source-footer">
       <button class="btn btn-play" id="sourcePlay" disabled>▶ Reproducir</button>
@@ -155,7 +159,6 @@
     <span class="player-title" id="playerTitle"></span>
     <div class="player-actions">
       <button class="btn btn-secondary" id="playerNextEp" hidden>Siguiente ▶</button>
-      <button class="btn btn-secondary" id="playerShield" hidden>🛡 Protegido</button>
       <button class="btn btn-secondary" id="playerNextServer" title="Probar el siguiente servidor disponible">⏭ Otro servidor</button>
       <button class="btn btn-secondary" id="playerSources">⇄ Servidores</button>
       <button class="modal-close player-close" id="playerClose" aria-label="Cerrar reproductor">✕</button>
