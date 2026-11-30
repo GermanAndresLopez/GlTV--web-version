@@ -725,6 +725,31 @@ main { padding-top: var(--topbar-h); }
 .player-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .player-close { position: static; }
 
+/* Estado de disponibilidad por servidor */
+.source-item .srv-status { font-size: 11.5px; font-weight: 700; margin-left: 6px; }
+.source-item .srv-status.ok { color: #4cd964; }
+.source-item .srv-status.bad { color: #ff6b6b; }
+.source-item.unavailable { opacity: .55; }
+.source-item .badge-multi { background: var(--surface1); color: var(--subtext); }
+.source-item .star + .srv-status, .source-item .srv-status:last-child { margin-left: auto; }
+.source-check { display: flex; align-items: center; gap: 8px; color: var(--subtext); font-size: 13px; margin: 0 0 10px; }
+.spinner-mini {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--surface1); border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+
+/* Aviso "Siguiente episodio en 10 s" */
+.next-up {
+  position: absolute; right: 16px; bottom: 24px; z-index: 5;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 10px;
+  background: rgba(20,20,20,.94); border: 1px solid var(--surface1);
+  font-weight: 700; font-size: 14px;
+}
+.player-bar { flex-wrap: wrap; }
+.player-actions { flex-wrap: wrap; justify-content: flex-end; }
+
 #playerFrame { flex: 1; width: 100%; border: none; background: #000; }
 
 /* ============ RESPONSIVE ============ */

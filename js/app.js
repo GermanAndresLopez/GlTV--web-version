@@ -12,48 +12,50 @@ const META_BASE = "https://tmdb.elfhosted.com/es-MX";
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const KITSU_BASE = "https://anime-kitsu.strem.fun";
 const VIMEUS_VIEW_KEY = "5fmzncjtj3tUi0wzhMbDMaJwIgiccypB79VCtaOsg48";
-const VIMEUS_API_KEY = "ak_ygvJiA6gzAOJNJ75N02mepxaYqOzpz2g";
+// La API key de Vimeus vive en el servidor (api/anime.js, env VIMEUS_API_KEY)
 // Personalización del reproductor configurada en el panel de Vimeus
 const VIMEUS_PLAYER_OPTS = "title=GlTV&theme=cosmic&loader=v2&font=v2&overlay=v2&selector=v3&playUI=v3&epanel=v3&splash=v3&autoplay=1";
 const RPDB_POSTER = (tt) => `https://api.ratingposterdb.com/imdb/poster-default/${tt}.jpg`;
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000; // 12 h, igual que el widget
 
-// idKind: "tmdb" (id numérico) o "imdb" (tt...). Los primeros tienen pista
-// "Español (Latino)". urlAnime solo existe en Vimeus; el resto reproduce
-// anime con su URL de series (los ids TMDB son los mismos).
+// idKind: "tmdb" (id numérico) o "imdb" (tt...).
+// lang: "latino" = verificado (Vimeus sirve audio latino); "multi" = el reproductor
+// ofrece varios idiomas pero no está verificado que haya latino para cada título.
+// noSandbox: el reproductor detecta el atributo sandbox del iframe y se niega a cargar.
+// urlAnime solo existe en Vimeus; el resto reproduce anime con su URL de series.
 const SERVERS = [
-  { name: "Vimeus",    latino: true,  idKind: "tmdb",
+  { name: "Vimeus",    lang: "latino",  idKind: "tmdb",
     urlMovie: `https://vimeus.net/e/movie?tmdb={id}&view_key=${VIMEUS_VIEW_KEY}&${VIMEUS_PLAYER_OPTS}`,
     urlTv:    `https://vimeus.net/e/serie?tmdb={id}&se={s}&ep={e}&view_key=${VIMEUS_VIEW_KEY}&${VIMEUS_PLAYER_OPTS}`,
     urlAnime: `https://vimeus.net/e/anime?tmdb={id}&se={s}&ep={e}&view_key=${VIMEUS_VIEW_KEY}&${VIMEUS_PLAYER_OPTS}` },
-  { name: "Videasy",   latino: true,  idKind: "tmdb",
+  { name: "Videasy",   lang: "multi",  idKind: "tmdb",
     urlMovie: "https://player.videasy.net/movie/{id}?progress=true",
     urlTv:    "https://player.videasy.net/tv/{id}/{s}/{e}?progress=true" },
-  { name: "VidFast",   latino: true,  idKind: "tmdb",
+  { name: "VidFast",   lang: "multi",  idKind: "tmdb",
     urlMovie: "https://vidfast.pro/movie/{id}?autoPlay=true",
     urlTv:    "https://vidfast.pro/tv/{id}/{s}/{e}?autoPlay=true" },
-  { name: "111Movies", latino: false, idKind: "tmdb",
+  { name: "111Movies", lang: "", idKind: "tmdb",
     urlMovie: "https://111movies.com/movie/{id}",
     urlTv:    "https://111movies.com/tv/{id}/{s}/{e}" },
-  { name: "VidLink",   latino: false, idKind: "tmdb",
+  { name: "VidLink",   lang: "", idKind: "tmdb",
     urlMovie: "https://vidlink.pro/movie/{id}?autoplay=1",
     urlTv:    "https://vidlink.pro/tv/{id}/{s}/{e}?autoplay=1" },
-  { name: "RiveStream", latino: false, idKind: "tmdb",
+  { name: "RiveStream", lang: "", idKind: "tmdb",
     urlMovie: "https://rivestream.app/embed?type=movie&id={id}",
     urlTv:    "https://rivestream.app/embed?type=tv&id={id}&season={s}&episode={e}" },
-  { name: "VidSrc.cc", latino: false, idKind: "imdb",
+  { name: "VidSrc.cc", lang: "", noSandbox: true, idKind: "imdb",
     urlMovie: "https://vidsrc.cc/v2/embed/movie/{id}?autoPlay=true",
     urlTv:    "https://vidsrc.cc/v2/embed/tv/{id}/{s}/{e}?autoPlay=true" },
-  { name: "VidSrc.net", latino: false, idKind: "imdb",
+  { name: "VidSrc.net", lang: "", noSandbox: true, idKind: "imdb",
     urlMovie: "https://vidsrc.net/embed/movie/{id}?ds_lang=es",
     urlTv:    "https://vidsrc.net/embed/tv/{id}/{s}/{e}?ds_lang=es" },
-  { name: "Embed.su",  latino: false, idKind: "imdb",
+  { name: "Embed.su",  lang: "", noSandbox: true, idKind: "imdb",
     urlMovie: "https://embed.su/embed/movie/{id}",
     urlTv:    "https://embed.su/embed/tv/{id}/{s}/{e}" },
-  { name: "2Embed",    latino: false, idKind: "imdb",
+  { name: "2Embed",    lang: "", noSandbox: true, idKind: "imdb",
     urlMovie: "https://www.2embed.cc/embed/{id}",
     urlTv:    "https://www.2embed.cc/embedtv/{id}&s={s}&e={e}" },
-  { name: "AutoEmbed", latino: false, idKind: "imdb",
+  { name: "AutoEmbed", lang: "", noSandbox: true, idKind: "imdb",
     urlMovie: "https://autoembed.to/movie/imdb/{id}",
     urlTv:    "https://autoembed.to/tv/imdb/{id}-{s}-{e}" },
 ];
@@ -290,44 +292,71 @@ async function fetchExtraRows(typeStr) {
 }
 
 // ============ CATÁLOGO DE ANIME (Vimeus) ============
-// ~1100 animes, 100/página en data.result; la búsqueda de anime filtra esto
-// localmente (no hay endpoint de búsqueda).
+// ~1000 animes; la búsqueda de anime filtra esto localmente (no hay endpoint de búsqueda).
 async function fetchAnimeCatalog() {
   const cached = store.get("anime_catalog", null);
   if (cached?.items?.length) {
-    state.rawAnimeCatalog = cached.items;
+    state.rawAnimeCatalog = applyAnimeMeta(cached.items);
     applyAnimeTrending();
     if (Date.now() - cached.lastFetch < CACHE_MAX_AGE) return;
   }
-  const items = [];
+  let items = [];
   try {
-    for (let p = 1; p <= 30; p++) {
-      const res = await fetchJson(`https://vimeus.net/api/listing/animes?page=${p}`, 20000,
-        { headers: { "X-API-Key": VIMEUS_API_KEY } }).catch(() => null);
-      // La respuesta real difiere de su doc: los items vienen en data.result
-      const list = res?.data?.result;
-      if (!list?.length) break;
-      for (const r of list) {
-        if (!r.tmdb_id && !r.imdb_id) continue;
-        items.push({
-          imdbId: r.imdb_id?.indexOf("tt") === 0 ? r.imdb_id : "tmdb:" + r.tmdb_id,
-          title: r.title || "Desconocido",
-          poster: r.poster ? "https://image.tmdb.org/t/p/w342" + r.poster : "",
-          backdrop: r.backdrop ? "https://image.tmdb.org/t/p/w780" + r.backdrop : "",
-          description: "",
-          type: "anime", year: "N/A", rating: 0,
-        });
-      }
-      if (res?.data?.pages && p >= res.data.pages) break;
+    // El proxy serverless (api/anime.js) pide todas las páginas en paralelo con la key del servidor
+    const res = await fetchJson("/api/anime", 30000);
+    for (const r of res?.items || []) {
+      items.push({
+        imdbId: r.i?.indexOf("tt") === 0 ? r.i : "tmdb:" + r.t,
+        title: r.n || "Desconocido",
+        poster: r.p ? "https://image.tmdb.org/t/p/w342" + r.p : "",
+        backdrop: r.b ? "https://image.tmdb.org/t/p/w780" + r.b : "",
+        description: "", type: "anime", year: "N/A", rating: 0,
+      });
     }
   } catch {}
   if (items.length) {
-    state.rawAnimeCatalog = items;
     store.set("anime_catalog", { lastFetch: Date.now(), items });
+    state.rawAnimeCatalog = applyAnimeMeta(items);
     applyAnimeTrending();
   } else if (!state.rawAnimeCatalog.length && state.mediaType === "anime") {
-    showEmpty("No se pudo cargar el catálogo de anime (¿bloqueo CORS de Vimeus?). Intenta buscar en la pestaña Series.");
+    showEmpty("No se pudo cargar el catálogo de anime. Revisa que VIMEUS_API_KEY esté configurada en Vercel. Mientras tanto, busca en la pestaña Series.");
   }
+}
+
+// El catálogo de Vimeus no trae año/puntaje/sinopsis: se piden al addon de forma
+// perezosa (solo lo que se ve en pantalla) y se guardan para siempre.
+let animeMeta = store.get("anime_meta", {}); // { id: { year, rating, description } }
+function applyAnimeMeta(items) {
+  for (const it of items) {
+    const m = animeMeta[it.imdbId];
+    if (m) { it.year = m.year; it.rating = m.rating; it.description = m.description; }
+  }
+  return items;
+}
+let enrichRunning = false;
+async function enrichAnimeVisible(items) {
+  if (enrichRunning) return;
+  const todo = items.filter((it) => it.type === "anime" && !animeMeta[it.imdbId]).slice(0, 60);
+  if (!todo.length) return;
+  enrichRunning = true;
+  let idx = 0, done = 0;
+  const worker = async () => {
+    while (idx < todo.length) {
+      const it = todo[idx++];
+      const meta = await fetchMeta("series", it.imdbId);
+      animeMeta[it.imdbId] = {
+        year: cleanYear(meta?.releaseInfo || meta?.year),
+        rating: parseFloat(meta?.imdbRating) || 0,
+        description: meta?.description || meta?.synopsis || "",
+      };
+      Object.assign(it, animeMeta[it.imdbId]);
+      done++;
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  enrichRunning = false;
+  store.set("anime_meta", animeMeta);
+  if (done && state.mediaType === "anime" && /Año|Puntaje/.test(state.sortMode)) renderGrid();
 }
 
 function applyAnimeTrending() {
@@ -460,18 +489,23 @@ function updateCardPoster(imdbId, poster) {
 }
 
 // ============ META / DETALLE ============
+const metaCache = new Map();
 async function fetchMeta(metaType, id) {
+  const ck = metaType + "|" + id;
+  if (metaCache.has(ck)) return metaCache.get(ck);
+  let found = null;
   try {
     const res = await fetchJson(`${META_BASE}/meta/${metaType}/${id}.json`);
-    if (res?.meta) return res.meta;
+    if (res?.meta) found = res.meta;
   } catch {}
-  if (id.indexOf("tt") === 0) {
+  if (!found && id.indexOf("tt") === 0) {
     try {
       const res = await fetchJson(`${CINEMETA}/meta/${metaType}/${id}.json`);
-      if (res?.meta) return res.meta;
+      if (res?.meta) found = res.meta;
     } catch {}
   }
-  return null;
+  if (found) metaCache.set(ck, found); // los fallos no se cachean
+  return found;
 }
 
 // videos[] del meta → { temporada: [episodios] }
@@ -604,7 +638,61 @@ function buildSourceUrl(idx, media) {
   return tpl.replace("{id}", id).replace("{s}", media.season).replace("{e}", media.ep);
 }
 
-async function openSourceModal(type, rawId, title, poster, season, ep, description) {
+// --- Disponibilidad por servidor: /api/check (serverless) consulta cada URL desde el
+// servidor y devuelve ok | no | down | unk. "strict" = la comprobación es del título
+// (Vimeus, VidLink); si no, solo sabemos que el servidor está en línea.
+const checkCache = new Map(); // url -> { at, r }
+const CHECK_TTL = 10 * 60 * 1000;
+
+async function checkServers(media) {
+  const urls = SERVERS.map((_, i) => buildSourceUrl(i, media));
+  const out = new Array(SERVERS.length).fill(null);
+  const pending = [];
+  urls.forEach((u, i) => {
+    if (!u) { out[i] = { s: "skip" }; return; }
+    const c = checkCache.get(u);
+    if (c && Date.now() - c.at < CHECK_TTL) out[i] = c.r;
+    else pending.push(i);
+  });
+  if (pending.length) {
+    try {
+      const res = await fetchJson("/api/check", 15000, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: pending.map((i) => urls[i]) }),
+      });
+      pending.forEach((i, k) => {
+        const r = res?.results?.[k] || { s: "unk" };
+        out[i] = r;
+        if (r.s !== "unk") checkCache.set(urls[i], { at: Date.now(), r });
+      });
+    } catch {
+      pending.forEach((i) => { out[i] = { s: "unk" }; }); // sin backend (local) → no concluyente
+    }
+  }
+  return out;
+}
+
+// Mejor servidor: preferido del usuario > disponible > desconocido; empata Latino > multi > resto.
+// Nunca elige uno confirmado como no disponible mientras exista otra opción.
+function pickBestSource(media, statuses, exclude = -1) {
+  const pref = sourcePrefs[media.imdbId];
+  const rank = (i) => {
+    const st = statuses?.[i]?.s;
+    if (st === "no" || st === "down" || st === "skip") return 9;
+    let r = st === "ok" ? 0 : 1;
+    r += SERVERS[i].lang === "latino" ? 0 : SERVERS[i].lang === "multi" ? 0.3 : 0.6;
+    if (SERVERS[i].name === pref) r -= 2;
+    return r;
+  };
+  let best = -1;
+  SERVERS.forEach((_, i) => {
+    if (i === exclude || !buildSourceUrl(i, media)) return;
+    if (best < 0 || rank(i) < rank(best)) best = i;
+  });
+  return best;
+}
+
+async function openSourceModal(type, rawId, title, poster, season, ep, description, opts = {}) {
   rawId = rawId || "";
   const media = {
     type,
@@ -616,10 +704,14 @@ async function openSourceModal(type, rawId, title, poster, season, ep, descripti
   };
   state.pendingMedia = media;
   state.chosenSource = -1;
+  state.serverStatus = null;
+  state.userPicked = false;
   addToWatchHistory({ imdbId: rawId, title, poster, type, season: media.season, ep: media.ep });
   renderSourceModal();
-  $("sourceOverlay").hidden = false;
-  document.body.style.overflow = "hidden";
+  if (!opts.autoplay) {
+    $("sourceOverlay").hidden = false;
+    document.body.style.overflow = "hidden";
+  }
 
   // Una sola llamada meta rellena el id que falte (tmdb <-> imdb) y la sinopsis
   if (!media.tmdbId || !media.imdbId || !media.description) {
@@ -635,19 +727,48 @@ async function openSourceModal(type, rawId, title, poster, season, ep, descripti
     }
   }
   if (state.pendingMedia !== media) return;
-  // Preselecciona el servidor preferido del título, o el primero disponible
-  const preferred = sourcePrefs[media.imdbId];
-  let pick = preferred ? SERVERS.findIndex((s) => s.name === preferred) : -1;
-  if (pick < 0 || !buildSourceUrl(pick, media)) pick = SERVERS.findIndex((_, i) => buildSourceUrl(i, media) !== "");
-  state.chosenSource = pick;
+
+  // Selección provisional (preferido/latino) y comprobación de disponibilidad en paralelo
+  state.chosenSource = pickBestSource(media, null);
+  if (opts.autoplay) {
+    // Siguiente episodio: no esperar la comprobación; mismo servidor si sirve este episodio
+    const idx = opts.preferIdx >= 0 && buildSourceUrl(opts.preferIdx, media) ? opts.preferIdx : state.chosenSource;
+    state.chosenSource = idx;
+    if (idx >= 0) playChosen();
+    checkServers(media).then((st) => { if (state.pendingMedia === media) { state.serverStatus = st; renderSourceModal(); } });
+    return;
+  }
+  state.checking = true;
+  renderSourceModal();
+  const statuses = await checkServers(media);
+  if (state.pendingMedia !== media) return;
+  state.checking = false;
+  state.serverStatus = statuses;
+  // Si el usuario no eligió a mano (o el provisional resultó caído), re-elegir con los datos reales
+  const cur = state.chosenSource;
+  const curBad = cur < 0 || ["no", "down"].includes(statuses[cur]?.s);
+  if (!state.userPicked || curBad) {
+    state.chosenSource = pickBestSource(media, statuses);
+  }
   renderSourceModal();
 }
 
 function closeSourceModal() {
   state.pendingMedia = null;
   state.chosenSource = -1;
+  state.serverStatus = null;
+  state.checking = false;
   $("sourceOverlay").hidden = true;
   if ($("detailOverlay").hidden && $("playerOverlay").hidden) document.body.style.overflow = "";
+}
+
+function statusBadge(st) {
+  if (!st) return "";
+  if (st.s === "ok") return st.strict ? `<span class="srv-status ok" title="El servidor tiene este título">✓ disponible</span>`
+                                      : `<span class="srv-status ok" title="El servidor responde; no se puede confirmar el título">✓ en línea</span>`;
+  if (st.s === "no") return `<span class="srv-status bad" title="El servidor respondió que no tiene este título">✕ no lo tiene</span>`;
+  if (st.s === "down") return `<span class="srv-status bad" title="No respondió a tiempo">✕ sin respuesta</span>`;
+  return "";
 }
 
 function renderSourceModal() {
@@ -657,22 +778,28 @@ function renderSourceModal() {
   $("sourceSub").textContent = m.type === "movie" ? "Película" : `T${m.season} · E${m.ep} · ${m.type === "anime" ? "Anime" : "Serie"}`;
   $("sourceDesc").textContent = m.description || "";
   $("sourceDesc").hidden = !m.description;
+  $("sourceCheck").hidden = !state.checking;
 
   const list = $("sourceList");
   list.innerHTML = "";
   const preferred = sourcePrefs[m.imdbId];
   SERVERS.forEach((src, i) => {
     const url = buildSourceUrl(i, m);
+    const st = state.serverStatus?.[i];
     const btn = document.createElement("button");
-    btn.className = "source-item" + (i === state.chosenSource ? " selected" : "");
+    btn.className = "source-item" + (i === state.chosenSource ? " selected" : "")
+      + (st && (st.s === "no" || st.s === "down") ? " unavailable" : "");
     btn.disabled = url === "";
     btn.style.opacity = url === "" ? ".35" : "";
-    btn.innerHTML = `<span class="num">${i + 1}</span><span>${src.name}</span>`
-      + (src.latino ? `<span class="badge">Latino</span>` : "")
-      + (src.name === preferred ? `<span class="star">★ preferido</span>` : "");
+    btn.innerHTML = `<span class="num">${i + 1}</span><span>${escapeHtml(src.name)}</span>`
+      + (src.lang === "latino" ? `<span class="badge">Latino</span>` : "")
+      + (src.lang === "multi" ? `<span class="badge badge-multi" title="Ofrece varios idiomas; no se garantiza español latino en cada título">Multi-idioma</span>` : "")
+      + (src.name === preferred ? `<span class="star">★ preferido</span>` : "")
+      + (url !== "" ? statusBadge(st) : "");
     btn.addEventListener("click", () => {
       if (url === "") return;
       state.chosenSource = i;
+      state.userPicked = true;
       renderSourceModal();
     });
     list.appendChild(btn);
@@ -687,6 +814,30 @@ function renderSourceModal() {
 // ============ REPRODUCTOR ============
 let nowPlaying = null;   // { key } → entrada del historial que recibe el progreso
 let trailerMode = false; // el overlay está mostrando un tráiler de YouTube
+let currentPlayUrl = "";
+let nextEp = null;       // { s, e } del episodio siguiente al que suena (o null)
+let nextUpTimer = null;  // cuenta atrás de 10 s
+let nextUpShown = false; // ya se mostró el aviso para este episodio
+
+const SANDBOX = "allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock";
+// Con protección: bloquea popups y redirecciones de la página principal (la publicidad típica).
+// Hay reproductores que detectan el sandbox y se niegan a cargar → noSandbox, o botón 🛡 para quitarla.
+let shieldOn = store.get("shield", true);
+
+function loadPlayerFrame(url, serverIdx) {
+  const frame = $("playerFrame");
+  const useShield = shieldOn && serverIdx >= 0 && !SERVERS[serverIdx].noSandbox;
+  if (useShield) frame.setAttribute("sandbox", SANDBOX);
+  else frame.removeAttribute("sandbox");
+  frame.src = url;
+  const btn = $("playerShield");
+  btn.hidden = serverIdx < 0;
+  btn.textContent = useShield ? "🛡 Protegido" : (SERVERS[serverIdx]?.noSandbox ? "🛡 No compatible" : "🛡 Sin protección");
+  btn.title = SERVERS[serverIdx]?.noSandbox
+    ? "Este servidor no funciona con protección anti-popups"
+    : "Bloquea popups y redirecciones. Si el video no carga, desactívala.";
+  btn.disabled = !!SERVERS[serverIdx]?.noSandbox;
+}
 
 function playChosen() {
   const m = state.pendingMedia;
@@ -695,39 +846,139 @@ function playChosen() {
   if (!url) return;
   nowPlaying = { key: m.historyKey || m.imdbId };
   trailerMode = false;
+  currentPlayUrl = url;
+  cancelNextUp();
+  nextUpShown = false;
   $("playerSources").hidden = false;
+  $("playerNextServer").hidden = false;
   $("playerTitle").textContent = m.title + (m.type !== "movie" ? ` · T${m.season} E${m.ep}` : "") + ` — ${SERVERS[state.chosenSource].name}`;
-  $("playerFrame").src = url;
+  loadPlayerFrame(url, state.chosenSource);
   $("playerOverlay").hidden = false;
   $("sourceOverlay").hidden = true;
   document.body.style.overflow = "hidden";
+  prepareNextEpisode(m);
 }
 
-// --- Progreso real: Videasy y VidLink emiten eventos postMessage desde su
-// iframe con currentTime/duration; otros servidores no lo exponen. Se acepta
-// cualquier forma conocida del payload y se guarda como % en "Seguir viendo".
+// "Otro servidor": salta al siguiente mejor servidor (sin repetir el actual ni los caídos)
+function playNextServer() {
+  const m = state.pendingMedia;
+  if (!m || trailerMode) return;
+  const st = state.serverStatus;
+  const cur = state.chosenSource;
+  // Orden circular a partir del actual, saltando caídos/no disponibles y no construibles
+  for (let k = 1; k < SERVERS.length; k++) {
+    const i = (cur + k) % SERVERS.length;
+    if (!buildSourceUrl(i, m)) continue;
+    if (st && ["no", "down"].includes(st[i]?.s)) continue;
+    state.chosenSource = i;
+    state.userPicked = true;
+    playChosen();
+    return;
+  }
+}
+
+// --- Siguiente episodio ---
+async function findNextEpisode(m) {
+  if (m.type === "movie") return null;
+  const id = m.imdbId || (m.tmdbId ? "tmdb:" + m.tmdbId : "");
+  if (!id) return null;
+  const meta = await fetchMeta("series", id);
+  const map = buildSeasonsMap(meta?.videos);
+  const seasons = Object.keys(map).map(Number).sort((a, b) => a - b);
+  if (!seasons.length) return null;
+  const sameSeason = (map[m.season] || []).find((x) => x.ep > m.ep);
+  if (sameSeason) return { s: m.season, e: sameSeason.ep };
+  const ns = seasons.find((n) => n > m.season);
+  return ns ? { s: ns, e: map[ns][0].ep } : null;
+}
+
+async function prepareNextEpisode(m) {
+  nextEp = null;
+  $("playerNextEp").hidden = true;
+  const next = await findNextEpisode(m);
+  if (state.pendingMedia !== m || $("playerOverlay").hidden) return;
+  nextEp = next;
+  $("playerNextEp").hidden = !next;
+  if (next) $("playerNextEp").textContent = `Siguiente: T${next.s} E${next.e} ▶`;
+}
+
+function playNextEpisode() {
+  const m = state.pendingMedia;
+  if (!m || !nextEp) return;
+  cancelNextUp();
+  const { s, e } = nextEp;
+  const keep = state.chosenSource;
+  $("playerFrame").src = "about:blank";
+  openSourceModal(m.type, m.historyKey || m.imdbId, m.title, m.poster, s, e, m.description, { autoplay: true, preferIdx: keep });
+}
+
+function showNextUp() {
+  if (!nextEp || nextUpShown || trailerMode) return;
+  nextUpShown = true;
+  let left = 10;
+  const box = $("nextUp");
+  const label = () => { $("nextUpText").textContent = `Siguiente episodio (T${nextEp.s} E${nextEp.e}) en ${left} s`; };
+  label();
+  box.hidden = false;
+  nextUpTimer = setInterval(() => {
+    left--;
+    if (left <= 0) playNextEpisode();
+    else label();
+  }, 1000);
+}
+
+function cancelNextUp() {
+  clearInterval(nextUpTimer);
+  nextUpTimer = null;
+  $("nextUp").hidden = true;
+}
+
+// --- Progreso real: Videasy y VidLink emiten eventos postMessage desde su iframe con
+// posición/duración (formatos distintos). Vimeus y otros no emiten nada al padre.
+// Se busca en el payload (hasta 3 niveles) un objeto con posición y duración.
+function extractProgress(obj, depth = 0) {
+  if (!obj || typeof obj !== "object" || depth > 3) return null;
+  const num = (v) => { const n = Number(v); return isFinite(n) ? n : NaN; };
+  const pos = num(obj.currentTime ?? obj.timestamp ?? obj.watched ?? obj.position ?? obj.time);
+  const dur = num(obj.duration ?? obj.total);
+  if (isFinite(pos) && isFinite(dur) && dur > 0) return { pos, dur };
+  // progress puede ser { watched, duration } (VidLink) o un número (Videasy, % con timestamp aparte)
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === "object") {
+      const r = extractProgress(v, depth + 1);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
 let lastProgressSave = 0;
 window.addEventListener("message", (ev) => {
   if (!nowPlaying || $("playerOverlay").hidden) return;
+  if (ev.source !== $("playerFrame").contentWindow) return; // solo del reproductor actual
   let data = ev.data;
   if (typeof data === "string") { try { data = JSON.parse(data); } catch { return; } }
-  if (!data || typeof data !== "object") return;
-  const c = data.data && typeof data.data === "object" ? data.data : data;
-  const pos = Number(c.currentTime ?? c.time ?? c.watched ?? c.position ?? NaN);
-  const dur = Number(c.duration ?? c.total ?? NaN);
-  if (!isFinite(pos) || !isFinite(dur) || dur <= 0) return;
+  const p = extractProgress(data);
+  if (!p) return;
+  // Aviso de siguiente episodio al ~95 %: no depende del límite de guardado
+  if (p.pos / p.dur >= 0.95) showNextUp();
   const now = Date.now();
   if (now - lastProgressSave < 5000) return; // guardar cada ~5 s alcanza
   lastProgressSave = now;
-  updateWatchProgress(nowPlaying.key, pos, dur);
+  updateWatchProgress(nowPlaying.key, p.pos, p.dur);
 });
 
 // Tráiler de YouTube en el mismo overlay del reproductor
 function playTrailer(ytId, title) {
   trailerMode = true;
   nowPlaying = null;
+  cancelNextUp();
   $("playerSources").hidden = true;
+  $("playerNextServer").hidden = true;
+  $("playerNextEp").hidden = true;
+  $("playerShield").hidden = true;
   $("playerTitle").textContent = "Tráiler — " + title;
+  $("playerFrame").removeAttribute("sandbox");
   $("playerFrame").src = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1`;
   $("playerOverlay").hidden = false;
   document.body.style.overflow = "hidden";
@@ -744,6 +995,8 @@ function closePlayer() {
   $("playerFrame").src = "about:blank";
   $("playerOverlay").hidden = true;
   nowPlaying = null;
+  nextEp = null;
+  cancelNextUp();
   if (!trailerMode && state.pendingMedia) {
     $("sourceOverlay").hidden = false; // volver al modal para cambiar de servidor
   } else if ($("detailOverlay").hidden && $("sourceOverlay").hidden) {
@@ -1022,6 +1275,7 @@ function renderGrid() {
   const frag = document.createDocumentFragment();
   items.forEach((it) => frag.appendChild(makeCard(it)));
   grid.appendChild(frag);
+  if (state.mediaType === "anime") enrichAnimeVisible(items);
 
   if (!state.loading && items.length === 0) {
     if (isSearching()) {
@@ -1068,8 +1322,8 @@ function renderDetail() {
 
   const meta = $("detailMeta");
   meta.innerHTML = "";
-  if (d.year && d.year !== "N/A") meta.insertAdjacentHTML("beforeend", `<span>${d.year}</span>`);
-  if (parseFloat(d.rating) > 0) meta.insertAdjacentHTML("beforeend", `<span class="rating">★ ${d.rating}</span>`);
+  if (d.year && d.year !== "N/A") meta.insertAdjacentHTML("beforeend", `<span>${escapeHtml(d.year)}</span>`);
+  if (parseFloat(d.rating) > 0) meta.insertAdjacentHTML("beforeend", `<span class="rating">★ ${escapeHtml(d.rating)}</span>`);
   if (d.runtime) meta.insertAdjacentHTML("beforeend", `<span>${escapeHtml(String(d.runtime))}</span>`);
   meta.insertAdjacentHTML("beforeend", `<span class="kind">${d.type === "movie" ? "Película" : d.type === "anime" ? "Anime" : "Serie"}</span>`);
 
@@ -1088,6 +1342,10 @@ function renderDetail() {
   cast.hidden = !castHtml;
 
   $("detailTrailer").hidden = !d.trailerYt;
+  // Una serie sin lista de episodios no se puede reproducir (antes caía a URL de película)
+  const noEps = d.type !== "movie" && !d.seasonsMap;
+  $("detailPlay").disabled = noEps;
+  $("detailPlay").title = noEps ? "Cargando episodios… (si no aparecen, no hay datos de este título)" : "";
 
   updateFavButtons();
 
@@ -1120,13 +1378,13 @@ function renderEpisodes() {
     const btn = document.createElement("button");
     btn.className = "episode-item";
     const thumb = ep.thumb
-      ? `<img class="episode-thumb" loading="lazy" src="${ep.thumb}" alt="" onerror="this.style.visibility='hidden'">`
+      ? `<img class="episode-thumb" loading="lazy" src="${escapeHtml(ep.thumb)}" alt="" onerror="this.style.visibility='hidden'">`
       : `<div class="episode-thumb"></div>`;
     btn.innerHTML = `
-      <span class="episode-num">${ep.ep}</span>
+      <span class="episode-num">${escapeHtml(ep.ep)}</span>
       ${thumb}
       <span class="episode-info">
-        <span class="episode-title-row"><span>${escapeHtml(ep.title)}</span><span class="episode-runtime">${ep.runtime > 0 ? ep.runtime + " min" : ""}</span></span>
+        <span class="episode-title-row"><span>${escapeHtml(ep.title)}</span><span class="episode-runtime">${ep.runtime > 0 ? escapeHtml(ep.runtime) + " min" : ""}</span></span>
         <span class="episode-overview">${escapeHtml(ep.overview)}</span>
       </span>`;
     btn.addEventListener("click", () => {
@@ -1261,9 +1519,9 @@ function setupEvents() {
   $("detailPlay").addEventListener("click", () => {
     const d = state.detail;
     if (!d) return;
-    if (d.type === "movie" || !d.seasonsMap) {
+    if (d.type === "movie") {
       openSourceModal("movie", d.imdbId, d.title, d.poster, 0, 0, d.description);
-    } else {
+    } else if (d.seasonsMap) {
       const eps = d.seasonsMap[d.season] || [];
       const first = eps[0];
       if (first) openSourceModal(d.type === "anime" ? "anime" : "tv", d.imdbId, d.title, d.poster, d.season, first.ep, d.description);
@@ -1295,7 +1553,17 @@ function setupEvents() {
   $("playerSources").addEventListener("click", () => {
     $("playerFrame").src = "about:blank";
     $("playerOverlay").hidden = true;
+    cancelNextUp();
     $("sourceOverlay").hidden = false;
+  });
+  $("playerNextServer").addEventListener("click", playNextServer);
+  $("playerNextEp").addEventListener("click", playNextEpisode);
+  $("nextUpNow").addEventListener("click", playNextEpisode);
+  $("nextUpCancel").addEventListener("click", cancelNextUp);
+  $("playerShield").addEventListener("click", () => {
+    shieldOn = !shieldOn;
+    store.set("shield", shieldOn);
+    if (currentPlayUrl && !trailerMode) loadPlayerFrame(currentPlayUrl, state.chosenSource);
   });
 
   // Escape cierra en cascada: reproductor → fuentes → detalle → búsqueda (como el widget)
