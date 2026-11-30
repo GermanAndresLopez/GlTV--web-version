@@ -27,16 +27,16 @@ const SERVERS = [
     urlMovie: `https://vimeus.net/e/movie?tmdb={id}&view_key=${VIMEUS_VIEW_KEY}&${VIMEUS_PLAYER_OPTS}`,
     urlTv:    `https://vimeus.net/e/serie?tmdb={id}&se={s}&ep={e}&view_key=${VIMEUS_VIEW_KEY}&${VIMEUS_PLAYER_OPTS}`,
     urlAnime: `https://vimeus.net/e/anime?tmdb={id}&se={s}&ep={e}&view_key=${VIMEUS_VIEW_KEY}&${VIMEUS_PLAYER_OPTS}` },
-  { name: "Videasy",   lang: "multi",  idKind: "tmdb",
+  { name: "Videasy",   lang: "multi", startParam: "progress",  idKind: "tmdb",
     urlMovie: "https://player.videasy.net/movie/{id}?progress=true",
     urlTv:    "https://player.videasy.net/tv/{id}/{s}/{e}?progress=true" },
-  { name: "VidFast",   lang: "multi",  idKind: "tmdb",
+  { name: "VidFast",   lang: "multi", startParam: "startAt",  idKind: "tmdb",
     urlMovie: "https://vidfast.pro/movie/{id}?autoPlay=true",
     urlTv:    "https://vidfast.pro/tv/{id}/{s}/{e}?autoPlay=true" },
   { name: "111Movies", lang: "", idKind: "tmdb",
     urlMovie: "https://111movies.com/movie/{id}",
     urlTv:    "https://111movies.com/tv/{id}/{s}/{e}" },
-  { name: "VidLink",   lang: "", idKind: "tmdb",
+  { name: "VidLink",   lang: "", startParam: "startAt", idKind: "tmdb",
     urlMovie: "https://vidlink.pro/movie/{id}?autoplay=1",
     urlTv:    "https://vidlink.pro/tv/{id}/{s}/{e}?autoplay=1" },
   { name: "RiveStream", lang: "", idKind: "tmdb",
@@ -86,12 +86,11 @@ const state = {
   heroIndex: 0,
   selectedGenre: "",
   selectedGenreLabel: "",
-  catalogPage: 0,
-  browseItems: [],
-  browseHasMore: true,
-  browseSeq: 0,
+  decade: "",
+  feed: { extra: [], skip: 0, hasMore: true, loading: false, error: false, dry: 0, seq: 0 },
+  gridErr: null,               // { msg, retry } → bloque de error con botón Reintentar
   searchQuery: "",
-  searchItems: [],
+  searchGroups: null,          // { movie: [], tv: [], anime: [], failed } (null = cargando)
   searchSeq: 0,
   sortMode: "Por defecto",
   detail: null,                // { imdbId, tmdbId, title, poster, backdrop, description, type, year, rating, seasonsMap, season }
@@ -100,7 +99,7 @@ const state = {
   loading: false,
 };
 
-const isBrowsing = () => state.selectedGenre !== "" || state.catalogPage > 0;
+const isBrowsing = () => state.selectedGenre !== "" || state.decade !== "";
 const isSearching = () => state.searchQuery.trim() !== "";
 
 // ============ PERSISTENCIA (localStorage ≈ los JSON del widget) ============
@@ -118,6 +117,24 @@ let favorites = store.get("favorites", []);          // [{imdbId,title,poster,ty
 let watchHistory = store.get("watch_history", []);   // [{imdbId,title,poster,type}] máx 15
 let searchHistory = store.get("search_history", []); // [query] máx 10
 let sourcePrefs = store.get("source_prefs", {});     // { imdbId: serverName }
+let watched = store.get("watched", {});              // { imdbId: ["1:1", "1:2"] } episodios vistos
+let settings = { defaultServer: "", autoNext: true, ...store.get("settings", {}) };
+const saveSettings = () => store.set("settings", settings);
+
+const watchKey = (s, e) => s + ":" + e;
+const isWatched = (id, s, e) => !!watched[id]?.includes(watchKey(s, e));
+function setWatched(id, s, e, on) {
+  const list = (watched[id] ||= []);
+  const k = watchKey(s, e);
+  const i = list.indexOf(k);
+  if (on && i < 0) list.push(k);
+  if (!on && i >= 0) list.splice(i, 1);
+  if (!list.length) delete watched[id];
+  // Tope de títulos para no crecer sin límite (se descartan los más antiguos)
+  const ids = Object.keys(watched);
+  if (ids.length > 200) ids.slice(0, ids.length - 200).forEach((x) => delete watched[x]);
+  store.set("watched", watched);
+}
 
 function saveFavorites() { store.set("favorites", favorites); }
 function saveWatchHistory() { store.set("watch_history", watchHistory); } // incluye season/ep/progress
@@ -162,6 +179,7 @@ function updateWatchProgress(imdbId, position, duration) {
   h.duration = Math.floor(duration);
   h.progress = Math.min(100, Math.round((position / duration) * 100));
   saveWatchHistory();
+  if (h.progress >= 90 && h.season > 0 && !isWatched(imdbId, h.season, h.ep)) setWatched(imdbId, h.season, h.ep, true);
   // Refresca solo la barrita de la tarjeta, sin re-render completo
   document.querySelectorAll(`.card[data-id="${CSS.escape(imdbId)}"] .card-progress > span`)
     .forEach((bar) => { bar.style.width = h.progress + "%"; });
@@ -178,6 +196,35 @@ function addSearchHistory(q) {
 
 // ============ HELPERS ============
 const $ = (id) => document.getElementById(id);
+const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+// Sin tildes y en minúsculas: "pokémon" encuentra "Pokemon"
+const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function fmtTime(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mm = String(m).padStart(h ? 2 : 1, "0"), ss = String(s).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+// Añade o reemplaza ?clave=valor en una URL
+function withParam(url, key, value) {
+  const re = new RegExp("([?&])" + key + "=[^&]*");
+  if (re.test(url)) return url.replace(re, `$1${key}=${value}`);
+  return url + (url.includes("?") ? "&" : "?") + `${key}=${value}`;
+}
+
+function showToast(msg, ms = 3200) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+// Texto para lectores de pantalla (región aria-live)
+function announce(msg) { const el = $("srStatus"); if (el.textContent !== msg) el.textContent = msg; }
 
 async function fetchJson(url, timeoutMs = 10000, opts = {}) {
   const ctrl = new AbortController();
@@ -256,7 +303,12 @@ async function fetchTrending(typeStr) {
     } catch {}
   }
   if (!metas) {
-    if (cached?.items?.length) { state.trending[key] = cached.items; onTabDataChanged(key); }
+    if (cached?.items?.length) { state.trending[key] = cached.items; onTabDataChanged(key); return; }
+    if (state.mediaType === key) {
+      state.loading = false;
+      state.gridErr = { msg: navigator.onLine ? "No se pudieron cargar los títulos." : "Sin conexión. Revisa tu internet e inténtalo de nuevo.", retry: () => { state.loading = true; renderAll(); fetchTrending(typeStr); } };
+      renderAll();
+    }
     return;
   }
   const items = metas.filter((m) => (m.imdb_id || m.id) && m.poster).map((m) => metaToItem(m, key));
@@ -318,7 +370,9 @@ async function fetchAnimeCatalog() {
     state.rawAnimeCatalog = applyAnimeMeta(items);
     applyAnimeTrending();
   } else if (!state.rawAnimeCatalog.length && state.mediaType === "anime") {
-    showEmpty("No se pudo cargar el catálogo de anime. Revisa que VIMEUS_API_KEY esté configurada en Vercel. Mientras tanto, busca en la pestaña Series.");
+    state.loading = false;
+    state.gridErr = { msg: "No se pudo cargar el catálogo de anime. Si eres el administrador, revisa VIMEUS_API_KEY en Vercel.", retry: () => { state.loading = true; renderAll(); fetchAnimeCatalog(); } };
+    renderAll();
   }
 }
 
@@ -361,93 +415,116 @@ async function enrichAnimeVisible(items) {
 function applyAnimeTrending() {
   state.trending.anime = state.rawAnimeCatalog.slice(0, 60);
   onTabDataChanged("anime");
+  // Si hay una búsqueda activa, el catálogo local de anime acaba de llegar
+  if (isSearching() && state.searchGroups) {
+    state.searchGroups.anime = searchAnimeLocal(state.searchQuery);
+    renderGrid();
+  }
 }
 
 function onTabDataChanged(key) {
   if (state.mediaType !== key) return;
+  state.gridErr = null;
   renderHero();
-  if (!isSearching() && !isBrowsing()) { state.loading = false; renderGrid(); }
-  if (key === "anime") {
-    if (isSearching()) doSearch(state.searchQuery);
-    else if (isBrowsing() && state.selectedGenre === "") fetchBrowse();
-  }
+  if (!isSearching()) { state.loading = false; renderGrid(); }
 }
 
-// ============ EXPLORAR POR GÉNERO + PAGINACIÓN ============
-async function fetchBrowse() {
-  const seq = ++state.browseSeq;
-  const mt = state.mediaType;
+// ============ FEED (scroll infinito) ============
+// Lo que muestra el grid = base (populares ya cargados) + extra (páginas que se van
+// pidiendo al llegar al final). Con género elegido la base está vacía.
+const FEED_PAGE_LOCAL = 60;   // anime sin género: porciones del catálogo local
+const FEED_MAX_SKIP = 600;    // tope de seguridad para no pedir sin fin
 
-  if (mt === "anime" && state.selectedGenre === "") {
-    // Paginación local del catálogo de Vimeus (60 por página)
-    const start = state.catalogPage * 60;
-    const end = Math.min(start + 60, state.rawAnimeCatalog.length);
-    state.browseItems = state.rawAnimeCatalog.slice(start, end);
-    state.browseHasMore = end < state.rawAnimeCatalog.length;
-    state.loading = false;
+function feedBase() {
+  if (state.selectedGenre !== "") return [];
+  if (state.mediaType === "anime") return state.rawAnimeCatalog.slice(0, FEED_PAGE_LOCAL);
+  return state.trending[state.mediaType];
+}
+const feedItems = () => feedBase().concat(state.feed.extra);
+
+function resetFeed() {
+  state.feed = { extra: [], skip: 0, hasMore: true, loading: false, error: false, dry: 0, seq: state.feed.seq + 1 };
+}
+
+function feedCanLoadMore() {
+  const f = state.feed;
+  if (isSearching() || f.error) return false;
+  if (state.mediaType === "anime" && state.selectedGenre === "") {
+    return FEED_PAGE_LOCAL + f.extra.length < state.rawAnimeCatalog.length;
+  }
+  return f.hasMore;
+}
+
+async function loadMore() {
+  const f = state.feed;
+  if (f.loading || !feedCanLoadMore()) return;
+  const mt = state.mediaType, genre = state.selectedGenre;
+
+  // Anime sin género: se pagina localmente el catálogo de Vimeus
+  if (mt === "anime" && genre === "") {
+    const start = FEED_PAGE_LOCAL + f.extra.length;
+    f.extra.push(...state.rawAnimeCatalog.slice(start, start + FEED_PAGE_LOCAL));
     renderGrid();
     return;
   }
+  // Populares: esperar a que llegue la primera página antes de pedir las siguientes
+  if (genre === "" && feedBase().length === 0) return;
 
-  state.loading = true;
-  renderGrid();
+  const seq = f.seq;
+  const skip = f.skip || (genre === "" ? feedBase().length : 0);
   let url;
   if (mt === "anime") {
-    url = `${KITSU_BASE}/catalog/anime/kitsu-anime-popular/genre=${encodeURIComponent(state.selectedGenre)}`
-      + (state.catalogPage > 0 ? `&skip=${state.catalogPage * 20}` : "") + ".json";
+    url = `${KITSU_BASE}/catalog/anime/kitsu-anime-popular/genre=${encodeURIComponent(genre)}`
+      + (skip > 0 ? `&skip=${skip}` : "") + ".json";
   } else {
     const extras = [];
-    if (state.selectedGenre !== "") extras.push("genre=" + encodeURIComponent(state.selectedGenre));
-    if (state.catalogPage > 0) extras.push("skip=" + state.catalogPage * 20);
+    if (genre !== "") extras.push("genre=" + encodeURIComponent(genre));
+    if (skip > 0) extras.push("skip=" + skip);
     url = `${META_BASE}/catalog/${mt === "movie" ? "movie" : "series"}/tmdb.top`
       + (extras.length ? "/" + extras.join("&") : "") + ".json";
   }
 
-  let metas = [];
+  f.loading = true;
+  f.error = false;
+  renderGrid();
+  let metas = [], failed = false;
   try {
     const res = await fetchJson(url);
     metas = res?.metas || [];
-  } catch {}
-  if (seq !== state.browseSeq) return;
-  state.loading = false;
-  state.browseHasMore = metas.length >= 20;
+  } catch { failed = true; }
+  if (seq !== state.feed.seq) return; // cambió el género/pestaña mientras tanto
+  f.loading = false;
+  if (failed) { f.error = true; renderGrid(); return; }
 
-  const seen = {};
-  state.browseItems = [];
+  f.skip = skip + metas.length;
+  const seen = new Set(feedItems().map((it) => it.imdbId));
+  let added = 0;
   for (const m of metas) {
     const mid = m.imdb_id || m.id;
     // En Kitsu solo sirven entradas con id IMDB (las kitsu: no se pueden reproducir)
     if (mt === "anime" && (!m.imdb_id || m.imdb_id.indexOf("tt") !== 0)) continue;
-    if (!mid || seen[mid]) continue;
-    seen[mid] = 1;
-    state.browseItems.push({ ...metaToItem(m, mt), imdbId: mid });
+    if (!mid || seen.has(mid)) continue;
+    seen.add(mid);
+    f.extra.push({ ...metaToItem(m, mt), imdbId: mid });
+    added++;
   }
+  // Sin resultados nuevos dos veces seguidas (o tope alcanzado) → no hay más
+  f.dry = added === 0 ? f.dry + 1 : 0;
+  f.hasMore = metas.length > 0 && f.dry < 2 && f.skip < FEED_MAX_SKIP;
   renderGrid();
 }
 
-// ============ BÚSQUEDA ============
-async function doSearch(query) {
-  const q = query.trim();
-  state.searchQuery = q;
-  saveUiState();
-  if (!q) { state.searchItems = []; renderAll(); return; }
-  addSearchHistory(q);
+// Si el final del grid ya está a la vista, pedir la siguiente tanda
+function maybeLoadMore() {
+  if (!feedCanLoadMore() || state.feed.loading) return;
+  const s = $("feedSentinel");
+  if (!s || s.offsetParent === null) return;
+  if (s.getBoundingClientRect().top < window.innerHeight + 700) loadMore();
+}
 
-  if (state.mediaType === "anime") {
-    // Búsqueda local sobre el catálogo de Vimeus (sin red)
-    const ql = q.toLowerCase();
-    state.searchItems = state.rawAnimeCatalog.filter((a) => a.title.toLowerCase().includes(ql));
-    state.loading = false;
-    renderAll();
-    return;
-  }
-
-  const seq = ++state.searchSeq;
-  const typeStr = state.mediaType === "movie" ? "movie" : "series";
-  const expectedType = state.mediaType;
-  state.loading = true;
-  renderAll();
-
+// ============ BÚSQUEDA (películas + series + anime a la vez) ============
+async function searchCatalog(q, kind) {
+  const typeStr = kind === "movie" ? "movie" : "series";
   let metas = null;
   try {
     const res = await fetchJson(`${META_BASE}/catalog/${typeStr}/tmdb.top/search=${encodeURIComponent(q)}.json`);
@@ -459,11 +536,55 @@ async function doSearch(query) {
       metas = res?.metas || null;
     } catch {}
   }
-  if (seq !== state.searchSeq || state.mediaType !== expectedType) return;
-  state.loading = false;
-  state.searchItems = (metas || []).filter((m) => m.id).map((m) => metaToItem(m, expectedType));
+  if (!metas) return null; // null = falló (distinto de "sin resultados")
+  return metas.filter((m) => m.id).map((m) => metaToItem(m, kind));
+}
+
+function searchAnimeLocal(q) {
+  const nq = norm(q);
+  return state.rawAnimeCatalog.filter((a) => norm(a.title).includes(nq));
+}
+
+const searchCache = new Map(); // norm(q) -> { at, groups }
+async function searchAll(q) {
+  const key = norm(q);
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) {
+    hit.groups.anime = searchAnimeLocal(q); // el catálogo de anime puede haber llegado después
+    return hit.groups;
+  }
+  const [movie, tv] = await Promise.all([searchCatalog(q, "movie"), searchCatalog(q, "tv")]);
+  const groups = { movie: movie || [], tv: tv || [], anime: searchAnimeLocal(q), failed: movie === null && tv === null };
+  if (!groups.failed) searchCache.set(key, { at: Date.now(), groups });
+  return groups;
+}
+
+async function doSearch(query) {
+  const q = query.trim();
+  state.searchQuery = q;
+  state.gridErr = null;
+  saveUiState();
+  closeSuggestions();
+  if (!q) { state.searchSeq++; state.searchGroups = null; state.loading = false; renderAll(); return; }
+  addSearchHistory(q);
+  const seq = ++state.searchSeq;
+  state.loading = true;
+  state.searchGroups = null;
   renderAll();
-  enrichMissingPosters(state.searchItems, typeStr);
+
+  const groups = await searchAll(q);
+  if (seq !== state.searchSeq) return;
+  state.loading = false;
+  state.searchGroups = groups;
+  if (groups.failed && !groups.anime.length) {
+    state.gridErr = {
+      msg: navigator.onLine ? "No se pudo realizar la búsqueda." : "Sin conexión. Revisa tu internet e inténtalo de nuevo.",
+      retry: () => doSearch(state.searchQuery),
+    };
+  }
+  renderAll();
+  enrichMissingPosters(groups.movie, "movie");
+  enrichMissingPosters(groups.tv, "series");
 }
 
 // Búsquedas sin póster: pedir el meta individual y, si tampoco trae, RPDB
@@ -530,7 +651,7 @@ let pushedDetailHash = false;
 
 async function openDetail(item) {
   const kind = item.type === "series" ? "tv" : item.type;
-  state.detail = { ...item, type: kind, seasonsMap: null, season: 1 };
+  state.detail = { ...item, type: kind, seasonsMap: null, season: 1, metaFailed: false };
   $("similarSection").hidden = true;
   renderDetail();
   $("detailOverlay").hidden = false;
@@ -541,12 +662,20 @@ async function openDetail(item) {
   const targetHash = "#/t/" + kind + "/" + encodeURIComponent(item.imdbId);
   if (location.hash !== targetHash) { pushedDetailHash = true; location.hash = targetHash; }
 
+  loadDetailMeta();
+}
+
+async function loadDetailMeta() {
+  const d0 = state.detail;
+  if (!d0) return;
+  const kind = d0.type, id = d0.imdbId;
   const metaType = kind === "movie" ? "movie" : "series";
+  d0.metaFailed = false;
   $("episodesSpinner").hidden = kind === "movie";
-  const meta = await fetchMeta(metaType, item.imdbId);
-  if (!state.detail || state.detail.imdbId !== item.imdbId) return;
+  const meta = await fetchMeta(metaType, id);
+  if (!state.detail || state.detail.imdbId !== id) return;
   $("episodesSpinner").hidden = true;
-  if (!meta) return;
+  if (!meta) { state.detail.metaFailed = true; renderDetail(); return; }
 
   const d = state.detail;
   if (meta.imdb_id) d.imdbId = meta.imdb_id;
@@ -564,15 +693,17 @@ async function openDetail(item) {
   d.director = meta.director || [];
   d.trailerYt = (meta.trailers || []).find((t) => t.source)?.source || meta.trailerStreams?.[0]?.ytId || "";
 
-  if (kind !== "movie") {
+  if (d.type !== "movie") {
     const map = buildSeasonsMap(meta.videos);
     const seasons = Object.keys(map).map(Number).sort((a, b) => a - b);
-    if (seasons.length === 0 && kind === "anime") {
+    if (seasons.length === 0 && d.type === "anime") {
       // Película de anime (sin episodios): se reproduce directo como película
       d.type = "movie";
     } else if (seasons.length > 0) {
       d.seasonsMap = map;
-      d.season = seasons[0];
+      // Abrir en la temporada que estabas viendo, si la hay
+      const last = watchHistory.find((h) => h.imdbId === d.imdbId);
+      d.season = last && map[last.season] ? last.season : seasons[0];
     }
   }
   renderDetail();
@@ -634,7 +765,10 @@ function buildSourceUrl(idx, media) {
   let tpl;
   if (media.type === "movie") tpl = src.urlMovie;
   else tpl = media.type === "anime" && src.urlAnime ? src.urlAnime : src.urlTv;
-  return tpl.replace("{id}", id).replace("{s}", media.season).replace("{e}", media.ep);
+  let url = tpl.replace("{id}", id).replace("{s}", media.season).replace("{e}", media.ep);
+  // Reanudar: solo los servidores con parámetro de inicio lo entienden
+  if (media.startAt > 0 && src.startParam) url = withParam(url, src.startParam, Math.floor(media.startAt));
+  return url;
 }
 
 // --- Disponibilidad por servidor: /api/check (serverless) consulta cada URL desde el
@@ -681,6 +815,7 @@ function pickBestSource(media, statuses, exclude = -1) {
     let r = st === "ok" ? 0 : 1;
     r += SERVERS[i].lang === "latino" ? 0 : SERVERS[i].lang === "multi" ? 0.3 : 0.6;
     if (SERVERS[i].name === pref) r -= 2;
+    else if (settings.defaultServer && SERVERS[i].name === settings.defaultServer) r -= 1;
     return r;
   };
   let best = -1;
@@ -706,6 +841,11 @@ async function openSourceModal(type, rawId, title, poster, season, ep, descripti
   state.serverStatus = null;
   state.userPicked = false;
   state.checking = !opts.autoplay; // el modal queda bloqueado hasta terminar la comprobación
+  // Mismo episodio a medias → ofrecer continuar en ese minuto (antes de que el historial se reescriba)
+  const prev = watchHistory.find((h) => h.imdbId === rawId);
+  if (prev && prev.season === media.season && prev.ep === media.ep && prev.position > 30 && prev.progress < 95) {
+    media.startAt = prev.position;
+  }
   addToWatchHistory({ imdbId: rawId, title, poster, type, season: media.season, ep: media.ep });
   renderSourceModal();
   if (!opts.autoplay) {
@@ -774,11 +914,17 @@ function renderSourceModal() {
   if (!m) return;
   $("sourceTitle").textContent = m.title;
   $("sourceSub").textContent = m.type === "movie" ? "Película" : `T${m.season} · E${m.ep} · ${m.type === "anime" ? "Anime" : "Serie"}`;
-  $("sourceDesc").textContent = m.description || "";
-  $("sourceDesc").hidden = !m.description;
   const checking = !!state.checking;
+  // Mientras se comprueba, el modal muestra únicamente el aviso de "Comprobando servidores…"
+  $("sourceModal").classList.toggle("checking", checking);
   $("sourceCheck").hidden = !checking;
   $("sourceList").hidden = checking;
+  const showResume = !checking && m.startAt > 0;
+  $("sourceResume").hidden = !showResume;
+  if (showResume) {
+    const names = SERVERS.filter((x) => x.startParam).map((x) => x.name).join(", ");
+    $("sourceResumeText").textContent = `Continuarás en ${fmtTime(m.startAt)} (servidores compatibles: ${names}).`;
+  }
   const list = $("sourceList");
   list.innerHTML = "";
   const preferred = sourcePrefs[m.imdbId];
@@ -830,8 +976,8 @@ function playChosen() {
   trailerMode = false;
   cancelNextUp();
   nextUpShown = false;
-  $("playerSources").hidden = false;
-  $("playerNextServer").hidden = false;
+  $("playerMore").hidden = false;
+  closePlayerMenu();
   $("playerTitle").textContent = m.title + (m.type !== "movie" ? ` · T${m.season} E${m.ep}` : "") + ` — ${SERVERS[state.chosenSource].name}`;
   loadPlayerFrame(url);
   $("playerOverlay").hidden = false;
@@ -888,13 +1034,14 @@ function playNextEpisode() {
   if (!m || !nextEp) return;
   cancelNextUp();
   const { s, e } = nextEp;
+  setWatched(m.historyKey || m.imdbId, m.season, m.ep, true); // al pasar al siguiente, este cuenta como visto
   const keep = state.chosenSource;
   $("playerFrame").src = "about:blank";
   openSourceModal(m.type, m.historyKey || m.imdbId, m.title, m.poster, s, e, m.description, { autoplay: true, preferIdx: keep });
 }
 
 function showNextUp() {
-  if (!nextEp || nextUpShown || trailerMode) return;
+  if (!nextEp || nextUpShown || trailerMode || !settings.autoNext) return;
   nextUpShown = true;
   let left = 10;
   const box = $("nextUp");
@@ -949,13 +1096,18 @@ window.addEventListener("message", (ev) => {
   updateWatchProgress(nowPlaying.key, p.pos, p.dur);
 });
 
+function closePlayerMenu() {
+  $("playerMenu").hidden = true;
+  $("playerMore").setAttribute("aria-expanded", "false");
+}
+
 // Tráiler de YouTube en el mismo overlay del reproductor
 function playTrailer(ytId, title) {
   trailerMode = true;
   nowPlaying = null;
   cancelNextUp();
-  $("playerSources").hidden = true;
-  $("playerNextServer").hidden = true;
+  $("playerMore").hidden = true;
+  closePlayerMenu();
   $("playerNextEp").hidden = true;
   $("playerTitle").textContent = "Tráiler — " + title;
   $("playerFrame").src = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1`;
@@ -976,6 +1128,8 @@ function closePlayer() {
   nowPlaying = null;
   nextEp = null;
   cancelNextUp();
+  closePlayerMenu();
+  if (state.detail) renderEpisodes(); // refresca vistos / continuar
   if (!trailerMode && state.pendingMedia) {
     $("sourceOverlay").hidden = false; // volver al modal para cambiar de servidor
   } else if ($("detailOverlay").hidden && $("sourceOverlay").hidden) {
@@ -1060,7 +1214,9 @@ function makeCard(item, { showRating = true, history = false } = {}) {
 
   const open = () => openDetail(item);
   card.addEventListener("click", open);
-  card.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+  card.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); open(); }
+  });
   return card;
 }
 
@@ -1118,11 +1274,15 @@ function currentHeroItem() {
   return list.length ? list[state.heroIndex % list.length] : null;
 }
 
+let heroPaused = false; // el usuario tiene el cursor/foco encima o está deslizando
 function renderHero() {
   const hero = $("hero");
   const list = currentHeroList();
-  const showHero = list.length > 0 && !isSearching() && !isBrowsing();
-  hero.hidden = !showHero;
+  const idle = !isSearching() && !isBrowsing();
+  const showHero = list.length > 0 && idle;
+  const skeleton = list.length === 0 && idle && state.loading;
+  hero.classList.toggle("is-skeleton", skeleton);
+  hero.hidden = !(showHero || skeleton);
   if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
   if (!showHero) return;
 
@@ -1150,16 +1310,18 @@ function renderHero() {
     const d = document.createElement("button");
     d.className = "hero-dot" + (i === state.heroIndex ? " active" : "");
     d.setAttribute("aria-label", "Destacado " + (i + 1));
+    d.setAttribute("aria-current", String(i === state.heroIndex));
     d.addEventListener("click", () => { state.heroIndex = i; renderHero(); });
     dots.appendChild(d);
   });
 
   updateFavButtons();
 
-  // Rotación cada 8 s, como el widget
-  if (list.length > 1) {
+  // Rotación cada 8 s; se detiene con cursor/foco encima, pestaña oculta, modal abierto
+  // o si el usuario pidió menos movimiento
+  if (list.length > 1 && !reduceMotion) {
     heroTimer = setInterval(() => {
-      if (!$("detailOverlay").hidden || !$("sourceOverlay").hidden || !$("playerOverlay").hidden) return;
+      if (heroPaused || document.hidden || anyModalOpen()) return;
       state.heroIndex = (state.heroIndex + 1) % list.length;
       renderHero();
     }, 8000);
@@ -1201,93 +1363,202 @@ function currentGenres() {
   return all.concat(ANIME_GENRES);
 }
 
+function syncNav() {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    const on = b.dataset.type === state.mediaType;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  $("decadeSelect").hidden = state.mediaType === "anime"; // el catálogo de anime no trae año
+}
+
 function renderChips() {
   const wrap = $("genreChips");
   wrap.innerHTML = "";
   for (const g of currentGenres()) {
+    const on = state.selectedGenre === g.value;
     const chip = document.createElement("button");
-    chip.className = "chip" + (state.selectedGenre === g.value ? " active" : "");
+    chip.className = "chip" + (on ? " active" : "");
     chip.textContent = g.label;
+    chip.setAttribute("aria-pressed", String(on));
     chip.addEventListener("click", () => selectGenre(g.label, g.value));
     wrap.appendChild(chip);
   }
 }
 
 function selectGenre(label, value) {
-  if (state.selectedGenre === value && state.catalogPage === 0) return;
+  if (state.selectedGenre === value) return;
   state.selectedGenre = value;
   state.selectedGenreLabel = value === "" ? "" : label;
-  state.catalogPage = 0;
+  state.gridErr = null;
+  resetFeed();
   renderChips();
-  if (isBrowsing()) fetchBrowse();
   saveUiState();
   renderAll();
+  if (state.selectedGenre !== "") loadMore();
   window.scrollTo({ top: 0 });
 }
 
-// ============ RENDER: GRID + PAGINACIÓN ============
+const DECADE_LABELS = { "2020": "2020s", "2010": "2010s", "2000": "2000s", "1990": "1990s", "1980": "1980s", "pre1980": "Antes de 1980" };
+
+function setDecade(v) {
+  state.decade = v;
+  $("decadeSelect").value = v;
+  state.gridErr = null;
+  saveUiState();
+  renderAll();
+}
+
+function setSort(mode) {
+  state.sortMode = mode;
+  $("sortSelect").value = mode;
+  saveUiState();
+  renderGrid();
+}
+
+function decadeMatch(it) {
+  const d = state.decade;
+  if (!d) return true;
+  const y = parseInt(it.year);
+  if (!y) return false;
+  if (d === "pre1980") return y < 1980;
+  const start = parseInt(d);
+  return y >= start && y < start + 10;
+}
+const filterByDecade = (items) => (state.decade ? items.filter(decadeMatch) : items);
+
+// Resumen visible de los filtros activos, cada uno con ✕ para quitarlo
+function renderActiveFilters() {
+  const box = $("activeFilters");
+  box.innerHTML = "";
+  const tags = [];
+  if (state.selectedGenre) tags.push({ label: "Género: " + state.selectedGenreLabel, clear: () => selectGenre("", "") });
+  if (state.decade) tags.push({ label: "Década: " + DECADE_LABELS[state.decade], clear: () => setDecade("") });
+  if (state.sortMode !== "Por defecto") tags.push({ label: "Orden: " + state.sortMode, clear: () => setSort("Por defecto") });
+  box.hidden = tags.length === 0;
+  for (const t of tags) {
+    const b = document.createElement("button");
+    b.className = "filter-tag";
+    b.innerHTML = `${escapeHtml(t.label)} <span aria-hidden="true">✕</span>`;
+    b.setAttribute("aria-label", "Quitar filtro: " + t.label);
+    b.addEventListener("click", t.clear);
+    box.appendChild(b);
+  }
+  if (tags.length > 1) {
+    const b = document.createElement("button");
+    b.className = "filter-tag clear-all";
+    b.textContent = "Limpiar todo";
+    b.addEventListener("click", () => {
+      state.sortMode = "Por defecto"; $("sortSelect").value = "Por defecto";
+      state.decade = ""; $("decadeSelect").value = "";
+      selectGenre("", "");
+      saveUiState();
+      renderAll();
+    });
+    box.appendChild(b);
+  }
+}
+
+// ============ RENDER: GRID (scroll infinito) ============
 function showEmpty(msg) {
   $("gridEmpty").textContent = msg;
   $("gridEmpty").hidden = false;
 }
 
-function renderGrid() {
-  const grid = $("mediaGrid");
-  const title = $("gridTitle");
-  $("gridEmpty").hidden = true;
-  $("gridSpinner").hidden = !state.loading;
-
-  let items;
-  if (isSearching()) {
-    items = sortItems(state.searchItems);
-    title.textContent = `Resultados para “${state.searchQuery.trim()}”`;
-  } else if (isBrowsing()) {
-    items = state.browseItems.slice(); // el orden de páginas del addon ya viene dado; sort local igual aplica
-    items = sortItems(items);
-    title.textContent = state.selectedGenreLabel || "Explorar";
-  } else {
-    items = sortItems(state.trending[state.mediaType]);
-    title.textContent = "Populares";
-  }
-
-  grid.innerHTML = "";
+function skeletonCards(n) {
   const frag = document.createDocumentFragment();
-  items.forEach((it) => frag.appendChild(makeCard(it)));
-  grid.appendChild(frag);
-  if (state.mediaType === "anime") enrichAnimeVisible(items);
-
-  if (!state.loading && items.length === 0) {
-    if (isSearching()) {
-      showEmpty(state.mediaType === "anime"
-        ? "Sin resultados en el catálogo de anime. Prueba buscarlo en la pestaña Series."
-        : "Sin resultados.");
-    } else if (isBrowsing()) {
-      showEmpty("No hay títulos en esta página.");
-    }
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement("div");
+    c.className = "card skeleton";
+    c.setAttribute("aria-hidden", "true");
+    frag.appendChild(c);
   }
+  return frag;
+}
 
-  // Paginación al explorar y también desde Populares (Siguiente entra al catálogo
-  // paginado del addon, como nextPage() en el widget); la búsqueda no pagina
-  const pag = $("pagination");
-  pag.hidden = isSearching() || (items.length === 0 && !isBrowsing());
-  if (!pag.hidden) {
-    $("pageLabel").textContent = "Página " + (state.catalogPage + 1);
-    $("prevPage").disabled = state.catalogPage === 0;
-    $("nextPage").disabled = isBrowsing()
-      ? !state.browseHasMore
-      : (state.mediaType === "anime" && state.rawAnimeCatalog.length <= 60);
+// Vacío / error: se muestra solo si no hay nada que ver ni se está cargando
+function showGridState(count, busy, emptyMsg) {
+  $("gridEmpty").hidden = true;
+  $("gridError").hidden = true;
+  if (count > 0 || busy) return;
+  if (state.gridErr) {
+    $("gridErrorMsg").textContent = state.gridErr.msg;
+    $("gridError").hidden = false;
+  } else if (emptyMsg) {
+    showEmpty(emptyMsg);
   }
 }
 
-function changePage(delta) {
-  if (delta < 0 && state.catalogPage === 0) return;
-  if (delta > 0 && isBrowsing() && !state.browseHasMore) return;
-  state.catalogPage += delta;
-  if (isBrowsing()) fetchBrowse();
-  else { state.browseItems = []; state.loading = false; } // volvió a Populares (página 0 sin género)
-  saveUiState();
-  renderAll();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+function renderGrid() {
+  const grid = $("mediaGrid");
+  const searching = isSearching();
+  grid.hidden = searching;
+  $("searchResults").hidden = !searching;
+  $("feedFooter").hidden = searching;
+  renderActiveFilters();
+  if (searching) { renderSearchResults(); return; }
+
+  const f = state.feed;
+  const items = filterByDecade(sortItems(feedItems()));
+  $("gridTitle").textContent = state.selectedGenreLabel || (isBrowsing() ? "Explorar" : "Populares");
+  const loading = items.length === 0 && ((state.loading && state.selectedGenre === "") || f.loading);
+
+  grid.innerHTML = "";
+  grid.setAttribute("aria-busy", String(loading));
+  if (loading) {
+    grid.appendChild(skeletonCards(18));
+  } else {
+    const frag = document.createDocumentFragment();
+    items.forEach((it) => frag.appendChild(makeCard(it)));
+    grid.appendChild(frag);
+  }
+  if (state.mediaType === "anime") enrichAnimeVisible(items);
+
+  $("gridSpinner").hidden = !(f.loading && items.length > 0);
+  $("feedError").hidden = !f.error;
+  const more = feedCanLoadMore();
+  const emptyMsg = !more && !f.loading && !f.error
+    ? (isBrowsing() ? "No hay títulos con esos filtros." : "No hay títulos para mostrar.")
+    : "";
+  showGridState(items.length, loading || more || f.loading || f.error, emptyMsg);
+  announce(loading ? "Cargando…" : `${items.length} títulos`);
+  requestAnimationFrame(maybeLoadMore);
+}
+
+// Búsqueda: tres grupos (película / serie / anime); la pestaña activa va primero
+function renderSearchResults() {
+  const box = $("searchResults");
+  const q = state.searchQuery.trim();
+  $("gridTitle").textContent = `Resultados para “${q}”`;
+  box.innerHTML = "";
+  const g = state.searchGroups;
+  if (!g) {
+    const grid = document.createElement("div");
+    grid.className = "media-grid";
+    grid.appendChild(skeletonCards(12));
+    box.appendChild(grid);
+    showGridState(0, true, "");
+    announce("Buscando…");
+    return;
+  }
+  const labels = { movie: "Películas", tv: "Series", anime: "Anime" };
+  const order = [state.mediaType, ...["movie", "tv", "anime"].filter((t) => t !== state.mediaType)];
+  let total = 0;
+  for (const t of order) {
+    const items = sortItems(g[t] || []);
+    if (!items.length) continue;
+    total += items.length;
+    const sec = document.createElement("section");
+    sec.className = "search-group";
+    sec.innerHTML = `<h3 class="search-group-title">${labels[t]} <span>${items.length}</span></h3>`;
+    const grid = document.createElement("div");
+    grid.className = "media-grid";
+    items.forEach((it) => grid.appendChild(makeCard(it)));
+    sec.appendChild(grid);
+    box.appendChild(sec);
+  }
+  showGridState(total, false, `Sin resultados para “${q}”. Prueba con otro título o revisa la ortografía.`);
+  announce(`${total} resultados para ${q}`);
 }
 
 // ============ RENDER: DETALLE ============
@@ -1331,6 +1602,7 @@ function renderDetail() {
   const epSection = $("episodesSection");
   if (d.seasonsMap) {
     epSection.hidden = false;
+    $("seasonSelect").hidden = false;
     const seasons = Object.keys(d.seasonsMap).map(Number).sort((a, b) => a - b);
     const sel = $("seasonSelect");
     sel.innerHTML = "";
@@ -1342,6 +1614,20 @@ function renderDetail() {
       sel.appendChild(opt);
     }
     renderEpisodes();
+  } else if (d.metaFailed && d.type !== "movie") {
+    epSection.hidden = false;
+    $("seasonSelect").hidden = true;
+    const list = $("episodeList");
+    list.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "episode-error";
+    box.innerHTML = "<span>No se pudieron cargar los episodios.</span>";
+    const b = document.createElement("button");
+    b.className = "btn btn-secondary";
+    b.textContent = "↻ Reintentar";
+    b.addEventListener("click", () => { if (state.detail) { state.detail.metaFailed = false; renderDetail(); loadDetailMeta(); } });
+    box.appendChild(b);
+    list.appendChild(box);
   } else {
     epSection.hidden = true;
   }
@@ -1353,23 +1639,50 @@ function renderEpisodes() {
   list.innerHTML = "";
   if (!d?.seasonsMap) return;
   const eps = d.seasonsMap[d.season] || [];
+  const last = watchHistory.find((h) => h.imdbId === d.imdbId); // último episodio que abriste
+  const checkLabel = (n, on) => on ? `Marcar episodio ${n} como no visto` : `Marcar episodio ${n} como visto`;
   for (const ep of eps) {
+    const seen = isWatched(d.imdbId, d.season, ep.ep);
+    const isCurrent = !!last && last.season === d.season && last.ep === ep.ep;
+    const row = document.createElement("div");
+    row.className = "episode-row" + (seen ? " watched" : "") + (isCurrent ? " current" : "");
+
     const btn = document.createElement("button");
     btn.className = "episode-item";
     const thumb = ep.thumb
       ? `<img class="episode-thumb" loading="lazy" src="${escapeHtml(ep.thumb)}" alt="" onerror="this.style.visibility='hidden'">`
       : `<div class="episode-thumb"></div>`;
+    const showBar = isCurrent && Number(last.progress) > 0 && Number(last.progress) < 95;
     btn.innerHTML = `
       <span class="episode-num">${escapeHtml(ep.ep)}</span>
       ${thumb}
       <span class="episode-info">
-        <span class="episode-title-row"><span>${escapeHtml(ep.title)}</span><span class="episode-runtime">${ep.runtime > 0 ? escapeHtml(ep.runtime) + " min" : ""}</span></span>
+        <span class="episode-title-row"><span>${escapeHtml(ep.title)}${isCurrent ? '<span class="episode-tag">Continuar</span>' : ""}</span><span class="episode-runtime">${ep.runtime > 0 ? escapeHtml(ep.runtime) + " min" : ""}</span></span>
         <span class="episode-overview">${escapeHtml(ep.overview)}</span>
+        ${showBar ? `<span class="episode-bar"><span style="width:${Number(last.progress)}%"></span></span>` : ""}
       </span>`;
     btn.addEventListener("click", () => {
       openSourceModal(d.type === "anime" ? "anime" : "tv", d.imdbId, d.title, d.poster, d.season, ep.ep, d.description);
     });
-    list.appendChild(btn);
+
+    const chk = document.createElement("button");
+    chk.className = "episode-check";
+    chk.textContent = "✓";
+    chk.setAttribute("aria-pressed", String(seen));
+    chk.setAttribute("aria-label", checkLabel(ep.ep, seen));
+    chk.title = seen ? "Visto" : "Marcar como visto";
+    chk.addEventListener("click", () => {
+      const on = !isWatched(d.imdbId, d.season, ep.ep);
+      setWatched(d.imdbId, d.season, ep.ep, on);
+      row.classList.toggle("watched", on);
+      chk.setAttribute("aria-pressed", String(on));
+      chk.setAttribute("aria-label", checkLabel(ep.ep, on));
+      chk.title = on ? "Visto" : "Marcar como visto";
+    });
+
+    row.appendChild(btn);
+    row.appendChild(chk);
+    list.appendChild(row);
   }
 }
 
@@ -1390,7 +1703,7 @@ function saveUiState() {
     mediaType: state.mediaType,
     selectedGenre: state.selectedGenre,
     selectedGenreLabel: state.selectedGenreLabel,
-    catalogPage: state.catalogPage,
+    decade: state.decade,
     sortMode: state.sortMode,
     searchQuery: state.searchQuery,
   });
@@ -1402,14 +1715,23 @@ function restoreUiState() {
   if (["movie", "tv", "anime"].includes(s.mediaType)) state.mediaType = s.mediaType;
   state.selectedGenre = s.selectedGenre || "";
   state.selectedGenreLabel = s.selectedGenreLabel || "";
-  state.catalogPage = s.catalogPage || 0;
+  if (s.decade && DECADE_LABELS[s.decade] && state.mediaType !== "anime") {
+    state.decade = s.decade;
+    $("decadeSelect").value = s.decade;
+  }
   if (s.sortMode) { state.sortMode = s.sortMode; $("sortSelect").value = s.sortMode; }
   if (s.searchQuery) {
     state.searchQuery = s.searchQuery;
     $("searchInput").value = s.searchQuery;
     $("searchBox").classList.add("has-text");
   }
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.type === state.mediaType));
+  syncNav();
+}
+
+function clearSearch() {
+  $("searchInput").value = "";
+  $("searchBox").classList.remove("has-text");
+  doSearch("");
 }
 
 // ============ NAVEGACIÓN DE PESTAÑAS ============
@@ -1418,13 +1740,35 @@ function setMediaType(t) {
   state.mediaType = t;
   state.selectedGenre = "";
   state.selectedGenreLabel = "";
-  state.catalogPage = 0;
-  state.browseItems = [];
+  state.decade = "";
+  $("decadeSelect").value = "";
+  state.gridErr = null;
   state.heroIndex = 0;
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.type === t));
+  resetFeed();
+  state.loading = feedBase().length === 0;
+  syncNav();
   renderChips();
-  if (t === "anime" && !state.rawAnimeCatalog.length) fetchAnimeCatalog();
-  if (isSearching()) doSearch(state.searchQuery);
+  if (t === "anime") { if (!state.rawAnimeCatalog.length) fetchAnimeCatalog(); }
+  else if (!state.trending[t].length) fetchTrending(t === "movie" ? "movie" : "series");
+  saveUiState();
+  renderAll();
+  window.scrollTo({ top: 0 });
+}
+
+function goHome() {
+  $("searchInput").value = "";
+  $("searchBox").classList.remove("has-text");
+  state.searchQuery = "";
+  state.searchGroups = null;
+  state.searchSeq++;
+  state.selectedGenre = "";
+  state.selectedGenreLabel = "";
+  state.decade = "";
+  $("decadeSelect").value = "";
+  state.gridErr = null;
+  if (state.mediaType !== "movie") { setMediaType("movie"); return; }
+  resetFeed();
+  renderChips();
   saveUiState();
   renderAll();
   window.scrollTo({ top: 0 });
@@ -1436,50 +1780,59 @@ function setupEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMediaType(btn.dataset.type));
   });
-  $("logoBtn").addEventListener("click", (e) => {
-    e.preventDefault();
-    $("searchInput").value = "";
-    $("searchBox").classList.remove("has-text");
-    state.searchQuery = "";
-    selectGenre("", "");
-    setMediaType("movie");
-    saveUiState();
-    renderAll();
-    window.scrollTo({ top: 0 });
-  });
+  $("logoBtn").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
-  // Búsqueda con debounce de 400 ms (igual que el widget)
+  // Búsqueda: sugerencias en vivo al escribir; Enter muestra todos los resultados agrupados
   const input = $("searchInput");
   let debounce = null;
   input.addEventListener("input", () => {
     $("searchBox").classList.toggle("has-text", input.value !== "");
-    renderSearchHistoryDropdown();
     clearTimeout(debounce);
-    debounce = setTimeout(() => doSearch(input.value), 400);
+    const q = input.value.trim();
+    if (!q) {
+      renderSearchHistoryDropdown();
+      if (isSearching()) debounce = setTimeout(() => doSearch(""), 400); // vaciar el campo limpia los resultados
+      return;
+    }
+    debounce = setTimeout(() => showSuggestions(q), 300);
   });
-  input.addEventListener("focus", renderSearchHistoryDropdown);
+  input.addEventListener("focus", () => { if (!input.value.trim()) renderSearchHistoryDropdown(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { clearTimeout(debounce); doSearch(input.value); input.blur(); }
+    else if (e.key === "ArrowDown") {
+      const first = $("searchHistory").querySelector("button");
+      if (first) { e.preventDefault(); first.focus(); }
+    } else if (e.key === "Escape" && $("searchHistory").classList.contains("open")) {
+      closeSuggestions();
+      e.stopPropagation();
+    }
+  });
+  $("searchHistory").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const items = [...$("searchHistory").querySelectorAll("button")];
+    const i = items.indexOf(document.activeElement);
+    e.preventDefault();
+    if (e.key === "ArrowDown") (items[i + 1] || items[0])?.focus();
+    else if (i <= 0) input.focus();
+    else items[i - 1].focus();
+  });
   document.addEventListener("click", (e) => {
-    if (!$("searchBox").contains(e.target)) $("searchHistory").classList.remove("open");
+    if (!$("searchBox").contains(e.target)) closeSuggestions();
   });
-  $("searchClear").addEventListener("click", () => {
-    input.value = "";
-    $("searchBox").classList.remove("has-text");
-    state.searchQuery = "";
-    saveUiState();
-    renderAll();
-    input.focus();
-  });
+  $("searchClear").addEventListener("click", () => { clearSearch(); input.focus(); });
 
-  // Orden
-  $("sortSelect").addEventListener("change", (e) => {
-    state.sortMode = e.target.value;
-    saveUiState();
-    renderGrid();
+  // Orden, década, reintentos y scroll infinito
+  $("sortSelect").addEventListener("change", (e) => setSort(e.target.value));
+  $("decadeSelect").addEventListener("change", (e) => setDecade(e.target.value));
+  $("gridErrorRetry").addEventListener("click", () => {
+    const r = state.gridErr?.retry;
+    state.gridErr = null;
+    r?.();
   });
-
-  // Paginación
-  $("prevPage").addEventListener("click", () => changePage(-1));
-  $("nextPage").addEventListener("click", () => changePage(1));
+  $("feedRetry").addEventListener("click", () => { state.feed.error = false; renderGrid(); loadMore(); });
+  new IntersectionObserver((entries) => {
+    if (entries.some((en) => en.isIntersecting)) maybeLoadMore();
+  }, { rootMargin: "700px" }).observe($("feedSentinel"));
 
   // Hero
   $("heroPlay").addEventListener("click", () => {
@@ -1490,6 +1843,26 @@ function setupEvents() {
   });
   $("heroInfo").addEventListener("click", () => { const it = currentHeroItem(); if (it) openDetail(it); });
   $("heroFav").addEventListener("click", () => { const it = currentHeroItem(); if (it) toggleFavorite(it); });
+
+  // Hero: pausa con cursor/foco encima y deslizar para cambiar en táctil
+  const heroEl = $("hero");
+  heroEl.addEventListener("mouseenter", () => { heroPaused = true; });
+  heroEl.addEventListener("mouseleave", () => { heroPaused = false; });
+  heroEl.addEventListener("focusin", () => { heroPaused = true; });
+  heroEl.addEventListener("focusout", () => { heroPaused = false; });
+  let swipeX = null;
+  heroEl.addEventListener("touchstart", (e) => { swipeX = e.touches[0].clientX; heroPaused = true; }, { passive: true });
+  heroEl.addEventListener("touchend", (e) => {
+    heroPaused = false;
+    if (swipeX === null) return;
+    const dx = e.changedTouches[0].clientX - swipeX;
+    swipeX = null;
+    const n = currentHeroList().length;
+    if (Math.abs(dx) > 50 && n > 1) {
+      state.heroIndex = (state.heroIndex + (dx < 0 ? 1 : -1) + n) % n;
+      renderHero();
+    }
+  }, { passive: true });
 
   // Detalle (sin pasar el MouseEvent: closeDetail(fromHash) lo malinterpretaría)
   $("detailClose").addEventListener("click", () => closeDetail());
@@ -1535,7 +1908,21 @@ function setupEvents() {
     cancelNextUp();
     $("sourceOverlay").hidden = false;
   });
-  $("playerNextServer").addEventListener("click", playNextServer);
+  $("sourceResumeReset").addEventListener("click", () => {
+    if (state.pendingMedia) { state.pendingMedia.startAt = 0; renderSourceModal(); }
+  });
+  $("playerNextServer").addEventListener("click", () => { closePlayerMenu(); playNextServer(); });
+  $("playerSources").addEventListener("click", closePlayerMenu); // además de volver al modal de servidores
+  $("playerMore").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = $("playerMenu").hidden;
+    $("playerMenu").hidden = !open;
+    $("playerMore").setAttribute("aria-expanded", String(open));
+    if (open) $("playerMenu").querySelector("button")?.focus();
+  });
+  document.addEventListener("click", (e) => {
+    if (!$("playerMenu").hidden && !$("playerMenu").contains(e.target)) closePlayerMenu();
+  });
   $("playerNextEp").addEventListener("click", playNextEpisode);
   $("nextUpNow").addEventListener("click", playNextEpisode);
   $("nextUpCancel").addEventListener("click", cancelNextUp);
@@ -1544,22 +1931,18 @@ function setupEvents() {
   // Escape cierra en cascada: reproductor → fuentes → detalle → búsqueda (como el widget)
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!$("playerOverlay").hidden) closePlayer();
+    if (!$("playerMenu").hidden) closePlayerMenu();
+    else if (!$("playerOverlay").hidden) closePlayer();
     else if (!$("sourceOverlay").hidden) closeSourceModal();
+    else if (!$("settingsOverlay").hidden) closeSettings();
     else if (!$("detailOverlay").hidden) closeDetail();
-    else if (isSearching()) {
-      $("searchInput").value = "";
-      $("searchBox").classList.remove("has-text");
-      state.searchQuery = "";
-      saveUiState();
-      renderAll();
-    }
+    else if (isSearching()) clearSearch();
   });
 
   // Flechas navegan el grid (Enter abre — ya lo maneja cada tarjeta)
   document.addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-    if (!$("detailOverlay").hidden || !$("sourceOverlay").hidden || !$("playerOverlay").hidden) return;
+    if (anyModalOpen()) return;
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     const cards = [...document.querySelectorAll("#mediaGrid .card")];
@@ -1592,45 +1975,315 @@ function setupEvents() {
   });
 }
 
+// ============ BUSCADOR: HISTORIAL Y SUGERENCIAS EN VIVO ============
+function closeSuggestions() { $("searchHistory").classList.remove("open"); }
+
 function renderSearchHistoryDropdown() {
   const box = $("searchHistory");
-  const q = $("searchInput").value.trim().toLowerCase();
-  const matches = searchHistory.filter((s) => q === "" || s.toLowerCase().includes(q));
+  const q = norm($("searchInput").value.trim());
+  const matches = searchHistory.filter((x) => q === "" || norm(x).includes(q));
   if (!matches.length) { box.classList.remove("open"); return; }
   box.innerHTML = "";
-  for (const s of matches.slice(0, 8)) {
+  for (const x of matches.slice(0, 8)) {
     const item = document.createElement("button");
     item.className = "search-history-item";
-    item.textContent = s;
-    item.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      $("searchInput").value = s;
+    item.textContent = x;
+    item.addEventListener("mousedown", (e) => e.preventDefault()); // no quitar el foco del campo
+    item.addEventListener("click", () => {
+      $("searchInput").value = x;
       $("searchBox").classList.add("has-text");
-      box.classList.remove("open");
-      doSearch(s);
+      doSearch(x);
     });
     box.appendChild(item);
   }
   box.classList.add("open");
 }
 
+let suggSeq = 0;
+async function showSuggestions(q) {
+  const seq = ++suggSeq;
+  const box = $("searchHistory");
+  if (!box.classList.contains("open")) {
+    box.innerHTML = '<div class="sugg-empty">Buscando…</div>';
+    box.classList.add("open");
+  }
+  const groups = await searchAll(q);
+  if (seq !== suggSeq || $("searchInput").value.trim() !== q) return; // ya escribió otra cosa
+  box.innerHTML = "";
+  const kinds = { movie: "Película", tv: "Serie", anime: "Anime" };
+  const picks = [];
+  for (const t of ["movie", "tv", "anime"]) (groups[t] || []).slice(0, 3).forEach((it) => picks.push(it));
+  if (!picks.length) {
+    const empty = document.createElement("div");
+    empty.className = "sugg-empty";
+    empty.textContent = groups.failed ? "No se pudo buscar. Revisa tu conexión." : "Sin coincidencias.";
+    box.appendChild(empty);
+  }
+  for (const it of picks) {
+    const b = document.createElement("button");
+    b.className = "sugg-item";
+    const thumb = posterSized(it.poster, "w92");
+    const meta = [it.year && it.year !== "N/A" ? it.year : "", kinds[it.type]].filter(Boolean).join(" · ");
+    b.innerHTML = (thumb ? `<img class="sugg-thumb" alt="" loading="lazy" src="${escapeHtml(thumb)}">` : '<span class="sugg-thumb"></span>')
+      + `<span class="sugg-text"><span class="sugg-title">${escapeHtml(it.title)}</span><span class="sugg-meta">${escapeHtml(meta)}</span></span>`;
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      addSearchHistory(q);
+      closeSuggestions();
+      $("searchInput").blur();
+      openDetail(it);
+    });
+    box.appendChild(b);
+  }
+  if (!groups.failed) {
+    const all = document.createElement("button");
+    all.className = "sugg-all";
+    all.textContent = `Ver todos los resultados para “${q}”`;
+    all.addEventListener("mousedown", (e) => e.preventDefault());
+    all.addEventListener("click", () => doSearch(q));
+    box.appendChild(all);
+  }
+  box.classList.add("open");
+}
+
+// ============ ACCESIBILIDAD: foco en modales ============
+// Al abrir un modal el resto de la página queda "inert" (no se puede tabular ni leer
+// detrás) y el foco entra en el modal; al cerrarlo vuelve a donde estaba.
+const LAYERS = ["detailOverlay", "sourceOverlay", "settingsOverlay", "playerOverlay"]; // de abajo a arriba
+const anyModalOpen = () => LAYERS.some((id) => !$(id).hidden);
+const lastFocus = {};
+
+function syncModals() {
+  const visible = LAYERS.filter((id) => !$(id).hidden);
+  const top = visible[visible.length - 1] || null;
+  for (const id of ["topbar", "main", ...LAYERS]) {
+    const el = $(id);
+    if (el) el.inert = !!top && id !== top;
+  }
+}
+
+function setupModalFocus() {
+  for (const id of LAYERS) {
+    const el = $(id);
+    new MutationObserver(() => {
+      if (!el.hidden) {
+        lastFocus[id] = document.activeElement;
+        syncModals();
+        (el.querySelector(".modal-close") || el.querySelector("button"))?.focus();
+      } else {
+        syncModals();
+        const prev = lastFocus[id];
+        lastFocus[id] = null;
+        if (prev && document.contains(prev) && !prev.closest("[inert]")) prev.focus();
+      }
+    }).observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  }
+}
+
+// ============ AJUSTES ============
+function openSettings() {
+  renderSettings();
+  $("settingsOverlay").hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeSettings() {
+  $("settingsOverlay").hidden = true;
+  if ($("detailOverlay").hidden && $("sourceOverlay").hidden && $("playerOverlay").hidden) document.body.style.overflow = "";
+}
+
+function renderSettings() {
+  const sel = $("setServer");
+  sel.innerHTML = "";
+  const auto = document.createElement("option");
+  auto.value = "";
+  auto.textContent = "Automático (el mejor disponible)";
+  sel.appendChild(auto);
+  for (const sv of SERVERS) {
+    const o = document.createElement("option");
+    o.value = sv.name;
+    o.textContent = sv.name;
+    sel.appendChild(o);
+  }
+  sel.value = settings.defaultServer;
+  $("setAutoNext").checked = !!settings.autoNext;
+  $("setCounts").textContent = `Mi lista: ${favorites.length} · Seguir viendo: ${watchHistory.length}`;
+  updateInstallUi();
+}
+
+// Botón de acción destructiva: el primer clic pide confirmar, el segundo ejecuta
+function armConfirm(btn, action) {
+  btn.addEventListener("click", () => {
+    if (btn.classList.contains("armed")) {
+      clearTimeout(btn._t);
+      btn.classList.remove("armed");
+      btn.textContent = btn.dataset.label;
+      action();
+      return;
+    }
+    btn.dataset.label = btn.textContent;
+    btn.classList.add("armed");
+    btn.textContent = "¿Seguro? Pulsa otra vez";
+    btn._t = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = btn.dataset.label; }, 4000);
+  });
+}
+
+function exportBackup() {
+  const data = {
+    app: "gltv", version: 1, exportedAt: new Date().toISOString(),
+    favorites, watchHistory, searchHistory, sourcePrefs, watched, settings,
+  };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  a.download = `gltv-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  showToast("Respaldo exportado");
+}
+
+// Importar = combinar: lo que ya tienes manda, se añade lo que falta
+async function importBackup(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { showToast("El archivo no es un respaldo válido"); return; }
+  if (!data || data.app !== "gltv") { showToast("El archivo no es un respaldo de GlTV"); return; }
+  const unsafe = (k) => k === "__proto__" || k === "constructor" || k === "prototype";
+  const kind = (t) => (["movie", "tv", "anime"].includes(t) ? t : "movie");
+  const valid = (x) => x && typeof x.imdbId === "string" && x.imdbId && !unsafe(x.imdbId);
+
+  let addedFav = 0, addedHist = 0;
+  for (const f of Array.isArray(data.favorites) ? data.favorites : []) {
+    if (!valid(f) || isFavorite(f.imdbId)) continue;
+    favorites.push({ imdbId: f.imdbId, title: String(f.title || ""), poster: String(f.poster || ""), type: kind(f.type) });
+    addedFav++;
+  }
+  for (const h of Array.isArray(data.watchHistory) ? data.watchHistory : []) {
+    if (!valid(h) || watchHistory.some((x) => x.imdbId === h.imdbId)) continue;
+    watchHistory.push({
+      imdbId: h.imdbId, title: String(h.title || ""), poster: String(h.poster || ""), type: kind(h.type),
+      season: Number(h.season) || 0, ep: Number(h.ep) || 0,
+      progress: Number(h.progress) || 0, position: Number(h.position) || 0, duration: Number(h.duration) || 0,
+    });
+    addedHist++;
+  }
+  if (watchHistory.length > 15) watchHistory.length = 15;
+  if (data.sourcePrefs && typeof data.sourcePrefs === "object") {
+    for (const [k, v] of Object.entries(data.sourcePrefs)) {
+      if (!unsafe(k) && typeof v === "string" && !(k in sourcePrefs)) sourcePrefs[k] = v;
+    }
+  }
+  if (data.watched && typeof data.watched === "object") {
+    for (const [id, list] of Object.entries(data.watched)) {
+      if (unsafe(id) || !Array.isArray(list)) continue;
+      for (const k of list) {
+        if (typeof k !== "string" || !/^\d+:\d+$/.test(k)) continue;
+        const [sn, en] = k.split(":").map(Number);
+        setWatched(id, sn, en, true);
+      }
+    }
+  }
+  if (Array.isArray(data.searchHistory)) {
+    for (const q of data.searchHistory.slice().reverse()) if (typeof q === "string") addSearchHistory(q);
+  }
+  saveFavorites(); saveWatchHistory();
+  store.set("source_prefs", sourcePrefs);
+  renderAll();
+  updateFavButtons();
+  renderSettings();
+  showToast(`Importado: ${addedFav} en Mi lista, ${addedHist} en Seguir viendo`);
+}
+
+// ============ INSTALAR LA APP (PWA) ============
+let deferredInstall = null;
+function updateInstallUi() {
+  const can = !!deferredInstall;
+  $("installBtn").hidden = !can;
+  $("setInstall").hidden = !can;
+  const standalone = window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  $("iosHint").hidden = !(ios && !standalone && !can);
+}
+async function doInstall() {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  try { await deferredInstall.userChoice; } catch {}
+  deferredInstall = null;
+  updateInstallUi();
+}
+
+function syncOnline() { $("netBanner").hidden = navigator.onLine; }
+
+function setupExtras() {
+  setupModalFocus();
+
+  // Ajustes
+  $("settingsBtn").addEventListener("click", openSettings);
+  $("settingsClose").addEventListener("click", closeSettings);
+  $("settingsOverlay").addEventListener("click", (e) => { if (e.target === $("settingsOverlay")) closeSettings(); });
+  $("setServer").addEventListener("change", (e) => { settings.defaultServer = e.target.value; saveSettings(); });
+  $("setAutoNext").addEventListener("change", (e) => { settings.autoNext = e.target.checked; saveSettings(); });
+  $("setExport").addEventListener("click", exportBackup);
+  $("setImport").addEventListener("click", () => $("importFile").click());
+  $("importFile").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) importBackup(file);
+  });
+  armConfirm($("setClearHistory"), () => {
+    watchHistory = []; saveWatchHistory(); renderRows(); renderSettings(); showToast("“Seguir viendo” borrado");
+  });
+  armConfirm($("setClearSearch"), () => {
+    searchHistory = []; saveSearchHistory(); renderSettings(); showToast("Búsquedas borradas");
+  });
+  armConfirm($("setClearList"), () => {
+    favorites = []; saveFavorites(); renderRows(); updateFavButtons(); renderSettings(); showToast("Mi lista vaciada");
+  });
+  $("setClearCache").addEventListener("click", () => {
+    Object.keys(localStorage)
+      .filter((k) => /^gltv_(trending_|row_|anime_catalog|anime_meta)/.test(k))
+      .forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  });
+
+  // Instalación
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; updateInstallUi(); });
+  window.addEventListener("appinstalled", () => { deferredInstall = null; updateInstallUi(); showToast("GlTV instalada"); });
+  $("installBtn").addEventListener("click", doInstall);
+  $("setInstall").addEventListener("click", doInstall);
+  updateInstallUi();
+
+  // Conexión
+  syncOnline();
+  window.addEventListener("offline", syncOnline);
+  window.addEventListener("online", () => {
+    syncOnline();
+    showToast("Conexión restablecida");
+    const r = state.gridErr?.retry;
+    if (r) { state.gridErr = null; r(); }
+    else if (state.feed.error) { state.feed.error = false; renderGrid(); loadMore(); }
+  });
+}
+
 // ============ INIT ============
 function init() {
   setupEvents();
+  setupExtras();
   restoreUiState();
+  syncNav();
   renderChips();
   renderRows();
   state.loading = true;
-  renderGrid();
+  renderAll();
   fetchTrending("movie");
   fetchTrending("series");
   fetchExtraRows("movie");
   fetchExtraRows("series");
   fetchAnimeCatalog();
 
-  // Retomar donde ibas: género/página o búsqueda activa de la sesión anterior
-  if (isBrowsing()) fetchBrowse();
-  else if (isSearching() && state.mediaType !== "anime") doSearch(state.searchQuery); // anime espera su catálogo
+  // Retomar donde ibas: género o búsqueda activa de la sesión anterior
+  if (state.selectedGenre !== "") loadMore();
+  if (isSearching()) doSearch(state.searchQuery);
 
   // Enlace directo a un título (#/t/{kind}/{id})
   const m = location.hash.match(/^#\/t\/(movie|tv|anime)\/(.+)$/);

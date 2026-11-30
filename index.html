@@ -16,28 +16,34 @@
 </head>
 <body>
 
+<a class="skip-link" href="#main">Saltar al contenido</a>
+
 <!-- ============ BARRA SUPERIOR ============ -->
 <header class="topbar" id="topbar">
   <div class="topbar-inner">
     <a class="logo" href="#" id="logoBtn" aria-label="GlTV — inicio"><img src="public/logo-nav.png" alt="GlTV"></a>
-    <nav class="nav" id="mainNav">
-      <button class="nav-btn active" data-type="movie">Películas</button>
-      <button class="nav-btn" data-type="tv">Series</button>
-      <button class="nav-btn" data-type="anime">Anime</button>
+    <nav class="nav" id="mainNav" aria-label="Categorías">
+      <button class="nav-btn active" data-type="movie" aria-pressed="true">Películas</button>
+      <button class="nav-btn" data-type="tv" aria-pressed="false">Series</button>
+      <button class="nav-btn" data-type="anime" aria-pressed="false">Anime</button>
     </nav>
-    <div class="search-box" id="searchBox">
-      <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-      <input type="search" id="searchInput" placeholder="Buscar títulos…" autocomplete="off" spellcheck="false">
+    <div class="search-box" id="searchBox" role="search">
+      <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+      <input type="search" id="searchInput" placeholder="Buscar películas, series, anime…" aria-label="Buscar títulos" autocomplete="off" spellcheck="false">
       <button class="search-clear" id="searchClear" title="Limpiar" aria-label="Limpiar búsqueda">✕</button>
       <div class="search-history" id="searchHistory"></div>
     </div>
+    <button class="icon-btn" id="installBtn" title="Instalar la app" aria-label="Instalar la app" hidden>⬇<span class="icon-btn-label"> Instalar</span></button>
+    <button class="icon-btn" id="settingsBtn" title="Ajustes" aria-label="Ajustes">⚙</button>
   </div>
 </header>
 
-<main id="main">
+<div class="net-banner" id="netBanner" role="status" hidden>Sin conexión — se muestra el contenido guardado.</div>
+
+<main id="main" tabindex="-1">
 
   <!-- ============ HERO ============ -->
-  <section class="hero" id="hero" hidden>
+  <section class="hero" id="hero" aria-label="Destacados" hidden>
     <div class="hero-bg" id="heroBg"></div>
     <div class="hero-fade-bottom"></div>
     <div class="hero-content">
@@ -52,10 +58,19 @@
     </div>
   </section>
 
-  <!-- ============ FILA DE GÉNEROS + ORDEN ============ -->
+  <!-- ============ FILA DE GÉNEROS + DÉCADA + ORDEN ============ -->
   <div class="filters-row" id="filtersRow">
-    <div class="genre-chips" id="genreChips"></div>
-    <select class="sort-select" id="sortSelect" title="Ordenar">
+    <div class="genre-chips" id="genreChips" role="group" aria-label="Géneros"></div>
+    <select class="sort-select" id="decadeSelect" title="Década" aria-label="Filtrar por década">
+      <option value="">Todas las décadas</option>
+      <option value="2020">2020s</option>
+      <option value="2010">2010s</option>
+      <option value="2000">2000s</option>
+      <option value="1990">1990s</option>
+      <option value="1980">1980s</option>
+      <option value="pre1980">Antes de 1980</option>
+    </select>
+    <select class="sort-select" id="sortSelect" title="Ordenar" aria-label="Ordenar">
       <option>Por defecto</option>
       <option>Año (recientes)</option>
       <option>Año (antiguas)</option>
@@ -65,6 +80,7 @@
       <option>Puntaje (peor)</option>
     </select>
   </div>
+  <div class="active-filters" id="activeFilters" aria-label="Filtros activos" hidden></div>
 
   <!-- ============ FILAS: MI LISTA / SEGUIR VIENDO ============ -->
   <section class="row-section" id="favRow" hidden>
@@ -84,16 +100,23 @@
     <div class="poster-row" id="latestRowInner"></div>
   </section>
 
-  <!-- ============ GRID PRINCIPAL ============ -->
+  <!-- ============ GRID PRINCIPAL (scroll infinito) ============ -->
   <section class="grid-section">
     <h2 class="row-title" id="gridTitle">Populares</h2>
-    <div class="spinner-wrap" id="gridSpinner" hidden><div class="spinner"></div></div>
+    <div class="grid-error" id="gridError" role="alert" hidden>
+      <p id="gridErrorMsg"></p>
+      <button class="btn btn-secondary" id="gridErrorRetry">↻ Reintentar</button>
+    </div>
     <p class="grid-empty" id="gridEmpty" hidden></p>
     <div class="media-grid" id="mediaGrid"></div>
-    <div class="pagination" id="pagination" hidden>
-      <button class="page-btn" id="prevPage">‹ Anterior</button>
-      <span class="page-label" id="pageLabel">Página 1</span>
-      <button class="page-btn" id="nextPage">Siguiente ›</button>
+    <div class="search-results" id="searchResults" hidden></div>
+    <div class="feed-footer" id="feedFooter">
+      <div class="spinner-wrap" id="gridSpinner" hidden><div class="spinner"></div></div>
+      <div class="feed-error" id="feedError" hidden>
+        <span>No se pudieron cargar más títulos.</span>
+        <button class="btn btn-secondary" id="feedRetry">↻ Reintentar</button>
+      </div>
+      <div id="feedSentinel" aria-hidden="true"></div>
     </div>
   </section>
 
@@ -101,7 +124,7 @@
 
 <!-- ============ MODAL DETALLE ============ -->
 <div class="modal-overlay" id="detailOverlay" hidden>
-  <div class="detail-modal" role="dialog" aria-modal="true">
+  <div class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
     <button class="modal-close" id="detailClose" aria-label="Cerrar">✕</button>
     <div class="detail-backdrop" id="detailBackdrop"></div>
     <div class="detail-body">
@@ -118,7 +141,7 @@
       <div class="episodes-section" id="episodesSection" hidden>
         <div class="episodes-header">
           <h3>Episodios</h3>
-          <select class="season-select" id="seasonSelect"></select>
+          <select class="season-select" id="seasonSelect" aria-label="Temporada"></select>
         </div>
         <div class="spinner-wrap" id="episodesSpinner" hidden><div class="spinner"></div></div>
         <div class="episode-list" id="episodeList"></div>
@@ -133,11 +156,14 @@
 
 <!-- ============ MODAL DE FUENTES ============ -->
 <div class="modal-overlay" id="sourceOverlay" hidden>
-  <div class="source-modal" role="dialog" aria-modal="true">
+  <div class="source-modal" id="sourceModal" role="dialog" aria-modal="true" aria-labelledby="sourceTitle">
     <button class="modal-close" id="sourceClose" aria-label="Cerrar">✕</button>
     <h2 class="source-title" id="sourceTitle"></h2>
     <p class="source-sub" id="sourceSub"></p>
-    <p class="source-desc" id="sourceDesc"></p>
+    <div class="source-resume" id="sourceResume" hidden>
+      <span id="sourceResumeText"></span>
+      <button class="link-btn" id="sourceResumeReset">Empezar desde el inicio</button>
+    </div>
     <div class="source-check" id="sourceCheck" role="status" aria-live="polite" hidden>
       <div class="spinner"></div>
       <strong>Comprobando servidores disponibles…</strong>
@@ -153,14 +179,63 @@
   </div>
 </div>
 
+<!-- ============ AJUSTES ============ -->
+<div class="modal-overlay" id="settingsOverlay" hidden>
+  <div class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <button class="modal-close" id="settingsClose" aria-label="Cerrar">✕</button>
+    <h2 class="source-title" id="settingsTitle">Ajustes</h2>
+
+    <section class="set-section">
+      <h3>Reproducción</h3>
+      <label class="set-row">
+        <span>Servidor por defecto</span>
+        <select class="sort-select" id="setServer"></select>
+      </label>
+      <label class="set-row">
+        <span>Aviso de siguiente episodio (10 s)</span>
+        <input type="checkbox" id="setAutoNext">
+      </label>
+    </section>
+
+    <section class="set-section">
+      <h3>Tus datos <small id="setCounts"></small></h3>
+      <p class="set-note">Se guardan solo en este navegador. Expórtalos para no perderlos o llevarlos a otro dispositivo.</p>
+      <div class="set-actions">
+        <button class="btn btn-secondary" id="setExport">⬇ Exportar respaldo</button>
+        <button class="btn btn-secondary" id="setImport">⬆ Importar respaldo</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+      </div>
+      <div class="set-actions">
+        <button class="btn btn-secondary danger" id="setClearHistory">Borrar “Seguir viendo”</button>
+        <button class="btn btn-secondary danger" id="setClearSearch">Borrar búsquedas</button>
+        <button class="btn btn-secondary danger" id="setClearList">Vaciar Mi lista</button>
+      </div>
+    </section>
+
+    <section class="set-section">
+      <h3>Aplicación</h3>
+      <div class="set-actions">
+        <button class="btn btn-secondary" id="setInstall" hidden>⬇ Instalar GlTV</button>
+        <button class="btn btn-secondary" id="setClearCache">↻ Recargar catálogos</button>
+      </div>
+      <p class="set-note" id="iosHint" hidden>En iPhone/iPad: toca <b>Compartir</b> y luego <b>Añadir a pantalla de inicio</b>.</p>
+    </section>
+  </div>
+</div>
+
 <!-- ============ REPRODUCTOR ============ -->
-<div class="player-overlay" id="playerOverlay" hidden>
+<div class="player-overlay" id="playerOverlay" role="dialog" aria-modal="true" aria-label="Reproductor" hidden>
   <div class="player-bar">
     <span class="player-title" id="playerTitle"></span>
     <div class="player-actions">
       <button class="btn btn-secondary" id="playerNextEp" hidden>Siguiente ▶</button>
-      <button class="btn btn-secondary" id="playerNextServer" title="Probar el siguiente servidor disponible">⏭ Otro servidor</button>
-      <button class="btn btn-secondary" id="playerSources">⇄ Servidores</button>
+      <div class="menu-wrap">
+        <button class="btn btn-secondary" id="playerMore" aria-haspopup="menu" aria-expanded="false" aria-label="Más opciones" title="Más opciones">⋯</button>
+        <div class="player-menu" id="playerMenu" role="menu" hidden>
+          <button role="menuitem" id="playerNextServer">⏭ Probar otro servidor</button>
+          <button role="menuitem" id="playerSources">⇄ Ver todos los servidores</button>
+        </div>
+      </div>
       <button class="modal-close player-close" id="playerClose" aria-label="Cerrar reproductor">✕</button>
     </div>
   </div>
@@ -169,8 +244,11 @@
     <button class="btn btn-play" id="nextUpNow">Ahora</button>
     <button class="btn btn-secondary" id="nextUpCancel">Cancelar</button>
   </div>
-  <iframe id="playerFrame" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture" referrerpolicy="origin"></iframe>
+  <iframe id="playerFrame" title="Video" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture" referrerpolicy="origin"></iframe>
 </div>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="sr-only" id="srStatus" role="status" aria-live="polite"></div>
 
 <script src="js/app.js"></script>
 </body>
