@@ -15,6 +15,8 @@ try {
   }
 } catch {}
 
+const apiMtimes = new Map();
+
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon",
@@ -36,7 +38,9 @@ http.createServer(async (req, res) => {
     req.body = body;
     res.status = (c) => { res.statusCode = c; return res; };
     res.json = (o) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(o)); };
-    delete require.cache[require.resolve(file)]; // recarga en caliente
+    // Recarga en caliente solo si el archivo cambió (así la caché en memoria de la función se conserva)
+    const mtime = fs.statSync(file).mtimeMs;
+    if (apiMtimes.get(file) !== mtime) { delete require.cache[require.resolve(file)]; apiMtimes.set(file, mtime); }
     try { await require(file)(req, res); }
     catch (e) { res.statusCode = 500; res.end(String(e)); }
     return;
