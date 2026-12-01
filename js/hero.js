@@ -36,6 +36,7 @@ export function renderHero() {
   const it = list[state.heroIndex];
   $("heroTitle").textContent = it.title;
   $("heroDesc").textContent = it.description || "";
+  $("heroDesc").classList.remove("expanded");
   const bg = posterSized(it.backdrop || it.poster, "w780");
   $("heroBg").style.backgroundImage = bg ? `url("${bg}")` : "none";
 

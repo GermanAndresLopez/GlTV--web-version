@@ -196,6 +196,8 @@ main { padding-top: var(--topbar-h); }
   text-shadow: 0 1px 8px rgba(0,0,0,.7);
 }
 
+.hero-desc { cursor: pointer; }
+.hero-desc.expanded { -webkit-line-clamp: unset; display: block; overflow: visible; }
 .hero-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
 
 .hero-dots { display: flex; gap: 8px; margin-top: 18px; }
@@ -773,8 +775,10 @@ main { padding-top: var(--topbar-h); }
   main { padding-top: 90px; }
 
   /* --- hero --- */
-  .hero { height: clamp(280px, 66vw, 400px); }
-  .hero-desc { -webkit-line-clamp: 2; margin-top: 8px; }
+  /* El banner crece según su contenido (antes altura fija y el texto se recortaba) */
+  .hero { height: auto; min-height: clamp(300px, 72vw, 420px); max-height: none; }
+  .hero-content { height: auto; min-height: clamp(300px, 72vw, 420px); padding-top: 72px; }
+  .hero-desc { -webkit-line-clamp: 4; margin-top: 8px; }
   .hero-actions { margin-top: 12px; gap: 8px; }
   .hero-actions .btn { padding: 8px 13px; }
   .hero-dots { margin-top: 12px; }
@@ -809,6 +813,14 @@ main { padding-top: var(--topbar-h); }
   .episodes-header h3 { font-size: 17px; }
   .episode-item { padding: 8px 6px; gap: 10px; }
   .episode-num { display: none; }
+  /* Episodio: miniatura + título arriba y la sinopsis completa a todo el ancho debajo */
+  .episode-item { flex-wrap: wrap; align-items: flex-start; row-gap: 8px; }
+  .episode-thumb { width: 112px; }
+  .episode-info { display: contents; }
+  .episode-title-row { flex: 1; min-width: 0; flex-direction: column; gap: 2px; font-size: 14px; }
+  .episode-overview { flex: 0 0 100%; display: block; overflow: visible; -webkit-line-clamp: unset; font-size: 13px; line-height: 1.5; margin-top: 0; }
+  .episode-item .episode-bar { flex: 0 0 100%; margin-top: 0; }
+  .episode-row.watched .episode-title-row, .episode-row.watched .episode-overview { opacity: .5; }
   .similar-section { margin-top: 20px; }
   .similar-row .card { flex: 0 0 27vw; }
 

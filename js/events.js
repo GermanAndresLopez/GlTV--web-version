@@ -88,6 +88,11 @@ export function setupEvents() {
   heroEl.addEventListener("mouseleave", () => { setHeroPaused(false); });
   heroEl.addEventListener("focusin", () => { setHeroPaused(true); });
   heroEl.addEventListener("focusout", () => { setHeroPaused(false); });
+  // Tocar la sinopsis la expande/contrae (y deja de rotar mientras se lee)
+  $("heroDesc").addEventListener("click", (e) => {
+    const open = e.currentTarget.classList.toggle("expanded");
+    setHeroPaused(open);
+  });
   let swipeX = null;
   heroEl.addEventListener("touchstart", (e) => { swipeX = e.touches[0].clientX; setHeroPaused(true); }, { passive: true });
   heroEl.addEventListener("touchend", (e) => {
