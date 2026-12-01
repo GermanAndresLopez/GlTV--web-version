@@ -973,6 +973,9 @@ main:focus { outline: none; }
   background: none; border: 1px solid var(--surface2); color: var(--subtext); font-size: 15px;
 }
 .episode-check:hover { border-color: var(--text); color: var(--text); }
+.episode-more { transition: transform .15s; }
+.episode-more[aria-expanded="true"] { transform: rotate(180deg); color: var(--text); }
+.episode-row.expanded .episode-overview { -webkit-line-clamp: unset; display: block; overflow: visible; }
 .episode-check[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #000; }
 .episode-row.watched .episode-thumb, .episode-row.watched .episode-info { opacity: .5; }
 .episode-row.current .episode-item { background: rgba(229,9,20,.12); }
@@ -1023,6 +1026,7 @@ main:focus { outline: none; }
   .net-banner { top: 90px; }
   .search-group-title { font-size: 16px; }
   .episode-check { width: 30px; height: 30px; }
+  .episode-more { display: none; } /* en móvil la sinopsis ya se ve completa */
 }
 
 /* Comprobando servidores: solo se ve el aviso, sin título, lista ni botones */

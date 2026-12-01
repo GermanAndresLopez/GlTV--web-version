@@ -248,6 +248,21 @@ export function renderEpisodes() {
     });
 
     row.appendChild(btn);
+    if (ep.overview) {
+      // Desplegar/contraer la sinopsis completa sin abrir el reproductor
+      const more = document.createElement("button");
+      more.className = "episode-check episode-more";
+      more.textContent = "▾";
+      more.setAttribute("aria-expanded", "false");
+      more.setAttribute("aria-label", `Ver sinopsis completa del episodio ${ep.ep}`);
+      more.title = "Ver sinopsis completa";
+      more.addEventListener("click", () => {
+        const open = row.classList.toggle("expanded");
+        more.setAttribute("aria-expanded", String(open));
+        more.title = open ? "Ocultar sinopsis" : "Ver sinopsis completa";
+      });
+      row.appendChild(more);
+    }
     row.appendChild(chk);
     list.appendChild(row);
   }

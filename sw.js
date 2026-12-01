@@ -4,7 +4,7 @@
    - Imágenes (propias y pósters de TMDB): stale-while-revalidate con tope de entradas.
    - APIs (/api/*), embeds y el resto de orígenes: directo a la red, nunca se cachean. */
 
-const VERSION = "v7";
+const VERSION = "v8";
 const SHELL_CACHE = "gltv-shell-" + VERSION;
 const IMG_CACHE = "gltv-img-" + VERSION;
 const IMG_MAX = 300;
