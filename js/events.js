@@ -1,6 +1,6 @@
 /* Registro de eventos de la interfaz (clics, teclado, hash, hero, reproductor). */
 import { anyModalOpen } from "./a11y.js";
-import { clearSearch, goHome, renderGrid, setDecade, setMediaType, setSort } from "./browse.js";
+import { clearSearch, goHome, renderGrid, selectGenre, setDecade, setMediaType, setSort } from "./browse.js";
 import { SERVERS } from "./config.js";
 import { closeDetail, handleHashChange, openDetail, renderEpisodes } from "./detail.js";
 import { loadMore, maybeLoadMore } from "./feed.js";
@@ -9,14 +9,28 @@ import { cancelNextUp, closePlayer, closePlayerMenu, playChosen, playInTab, play
 import { closeSuggestions, doSearch, renderSearchHistoryDropdown, showSuggestions } from "./search.js";
 import { closeSettings } from "./settings.js";
 import { closeSourceModal, openSourceModal, renderSourceModal } from "./sources.js";
-import { isSearching, sourcePrefs, state, store, toggleFavorite } from "./state.js";
-import { $ } from "./util.js";
+import { favorites, isBrowsing, isSearching, sourcePrefs, state, store, toggleFavorite } from "./state.js";
+import { $, showToast } from "./util.js";
 
 // ============ EVENTOS ============
 export function setupEvents() {
   // Pestañas
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMediaType(btn.dataset.type));
+  });
+  // Navegación inferior (móvil)
+  document.querySelectorAll(".bn-btn[data-type]").forEach((btn) => {
+    btn.addEventListener("click", () => { setMediaType(btn.dataset.type); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  });
+  $("bnSearch").addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    $("searchInput").focus();
+  });
+  $("bnList").addEventListener("click", () => {
+    if (!favorites.length) { showToast("Tu lista está vacía. Toca + en un título para agregarlo."); return; }
+    if (isSearching()) clearSearch();
+    if (isBrowsing()) { setDecade(""); selectGenre("", ""); }
+    requestAnimationFrame(() => $("favRow").scrollIntoView({ behavior: "smooth", block: "center" }));
   });
   $("logoBtn").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
@@ -94,9 +108,22 @@ export function setupEvents() {
     setHeroPaused(open);
   });
   let swipeX = null;
+  const heroContent = heroEl.querySelector(".hero-content");
   heroEl.addEventListener("touchstart", (e) => { swipeX = e.touches[0].clientX; setHeroPaused(true); }, { passive: true });
+  // El contenido sigue al dedo mientras se desliza
+  heroEl.addEventListener("touchmove", (e) => {
+    if (swipeX === null) return;
+    const dx = e.touches[0].clientX - swipeX;
+    if (Math.abs(dx) < 12) return;
+    heroContent.style.transition = "none";
+    heroContent.style.transform = `translateX(${dx * 0.35}px)`;
+    heroContent.style.opacity = String(1 - Math.min(Math.abs(dx) / 320, 0.5));
+  }, { passive: true });
   heroEl.addEventListener("touchend", (e) => {
     setHeroPaused(false);
+    heroContent.style.transition = "transform .25s ease, opacity .25s ease";
+    heroContent.style.transform = "";
+    heroContent.style.opacity = "";
     if (swipeX === null) return;
     const dx = e.changedTouches[0].clientX - swipeX;
     swipeX = null;

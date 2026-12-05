@@ -4,13 +4,13 @@
    - Imágenes (propias y pósters de TMDB): stale-while-revalidate con tope de entradas.
    - APIs (/api/*), embeds y el resto de orígenes: directo a la red, nunca se cachean. */
 
-const VERSION = "v9";
+const VERSION = "v10";
 const SHELL_CACHE = "gltv-shell-" + VERSION;
 const IMG_CACHE = "gltv-img-" + VERSION;
 const IMG_MAX = 300;
 const SHELL = [
-  "./", "index.html", "css/styles.css", "js/a11y.js", "js/browse.js", "js/cards.js", "js/catalog.js", "js/config.js", "js/detail.js", "js/events.js", "js/feed.js", "js/hero.js", "js/main.js", "js/player.js", "js/reco.js", "js/rows.js", "js/search.js", "js/settings.js", "js/sources.js", "js/state.js", "js/util.js", "manifest.json",
-  "public/logo-nav.png", "public/icon-192.png", "public/icon-512.png",
+  "./", "index.html", "css/styles.css", "js/a11y.js", "js/browse.js", "js/cards.js", "js/catalog.js", "js/config.js", "js/detail.js", "js/events.js", "js/feed.js", "js/hero.js", "js/main.js", "js/player.js", "js/preview.js", "js/sheet.js", "js/reco.js", "js/rows.js", "js/search.js", "js/settings.js", "js/sources.js", "js/state.js", "js/util.js", "manifest.json",
+  "public/logo-nav.png", "public/logo.png", "public/icon-192.png", "public/icon-512.png",
 ];
 
 self.addEventListener("install", (e) => {

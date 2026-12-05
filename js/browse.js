@@ -58,7 +58,7 @@ export function currentGenres() {
 }
 
 export function syncNav() {
-  document.querySelectorAll(".nav-btn").forEach((b) => {
+  document.querySelectorAll(".nav-btn, .bn-btn[data-type]").forEach((b) => {
     const on = b.dataset.type === state.mediaType;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", String(on));

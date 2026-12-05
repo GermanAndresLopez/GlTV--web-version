@@ -13,7 +13,7 @@ export const lastFocus = {};
 export function syncModals() {
   const visible = LAYERS.filter((id) => !$(id).hidden);
   const top = visible[visible.length - 1] || null;
-  for (const id of ["topbar", "main", ...LAYERS]) {
+  for (const id of ["topbar", "main", "bottomNav", ...LAYERS]) {
     const el = $(id);
     if (el) el.inert = !!top && id !== top;
   }

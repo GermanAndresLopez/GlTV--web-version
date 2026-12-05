@@ -19,6 +19,7 @@ export function makeCard(item, { showRating = true, history = false } = {}) {
   card.className = "card" + (history ? " is-history" : "");
   card.tabIndex = 0;
   card.dataset.id = item.imdbId;
+  card._item = item; // lo usa la vista previa al pasar el cursor
   card.setAttribute("aria-label", item.title);
 
   const poster = posterSized(item.poster, "w342");

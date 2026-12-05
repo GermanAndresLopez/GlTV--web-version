@@ -17,6 +17,7 @@ export function currentHeroItem() {
   return list.length ? list[state.heroIndex % list.length] : null;
 }
 
+let lastHeroIndex = -1;
 export let heroPaused = false;
  // el usuario tiene el cursor/foco encima o está deslizando
 export function setHeroPaused(v) { heroPaused = v; }
@@ -50,6 +51,14 @@ export function renderHero() {
       }
     });
   }
+
+  if (lastHeroIndex !== -1 && lastHeroIndex !== state.heroIndex && !reduceMotion) {
+    const hc = hero.querySelector(".hero-content");
+    hc.classList.remove("hero-enter");
+    void hc.offsetWidth;
+    hc.classList.add("hero-enter");
+  }
+  lastHeroIndex = state.heroIndex;
 
   const dots = $("heroDots");
   dots.innerHTML = "";
