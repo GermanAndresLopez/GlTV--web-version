@@ -8,6 +8,7 @@ import { loadRecommendations } from "./reco.js";
 import { setupRowArrows } from "./rows.js";
 import { doSearch } from "./search.js";
 import { setupPreview } from "./preview.js";
+import { setupRefresh } from "./refresh.js";
 import { setupExtras } from "./settings.js";
 import { setupSheet } from "./sheet.js";
 import { isSearching, state } from "./state.js";
@@ -17,6 +18,7 @@ export function init() {
   setupEvents();
   setupExtras();
   setupPreview();
+  setupRefresh();
   setupSheet();
   restoreUiState();
   syncNav();

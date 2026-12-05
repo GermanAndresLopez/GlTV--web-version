@@ -1,5 +1,5 @@
 /* Navegación: filas, géneros/década/orden, grid, pestañas y sesión de la interfaz. */
-import { makeCard } from "./cards.js";
+import { makeCard, makeHistoryCard } from "./cards.js";
 import { enrichAnimeVisible, fetchAnimeCatalog, fetchTrending } from "./catalog.js";
 import { ANIME_GENRES, MOVIE_GENRES, TV_GENRES } from "./config.js";
 import { feedBase, feedCanLoadMore, feedItems, loadMore, maybeLoadMore, resetFeed } from "./feed.js";
@@ -7,25 +7,37 @@ import { renderHero } from "./hero.js";
 import { loadRecommendations } from "./reco.js";
 import { doSearch } from "./search.js";
 import { favorites, isBrowsing, isSearching, state, store, watchHistory } from "./state.js";
-import { $, announce, escapeHtml, sortItems } from "./util.js";
+import { $, announce, escapeHtml, reduceMotion, sortItems } from "./util.js";
+
+let rowsSkelShown = false; // las filas muestran esqueletos → al llegar los datos hay que redibujarlas
 
 export function onTabDataChanged(key) {
   if (state.mediaType !== key) return;
   state.gridErr = null;
   renderHero();
-  if (!isSearching()) { state.loading = false; renderGrid(); }
+  if (!isSearching()) { state.loading = false; renderGrid(); if (rowsSkelShown) renderRows(); }
 }
 
 // ============ RENDER: FILAS ============
+function fillRow(inner, items, skel) {
+  inner.innerHTML = "";
+  if (!items.length && skel) { inner.appendChild(skeletonCards(8)); return; }
+  items.forEach((it) => inner.appendChild(makeCard(it)));
+}
+
 export function renderRows() {
   const showRows = !isSearching() && !isBrowsing();
   const ex = state.extraRows[state.mediaType];
+  const reco = state.reco[state.mediaType];
+  // Mientras llega el catálogo, las filas temáticas muestran esqueletos en vez de aparecer de golpe
+  const skel = showRows && state.loading;
+  const recoWait = showRows && state.recoLoading[state.mediaType];
+  rowsSkelShown = skel && (ex.trending.length === 0 || ex.latest.length === 0);
   $("favRow").hidden = !showRows || favorites.length === 0;
   $("historyRow").hidden = !showRows || watchHistory.length === 0;
-  const reco = state.reco[state.mediaType];
-  $("recoRow").hidden = !showRows || reco.length === 0;
-  $("trendingRow").hidden = !showRows || ex.trending.length === 0;
-  $("latestRow").hidden = !showRows || ex.latest.length === 0;
+  $("recoRow").hidden = !showRows || (reco.length === 0 && !recoWait);
+  $("trendingRow").hidden = !showRows || (ex.trending.length === 0 && !skel);
+  $("latestRow").hidden = !showRows || (ex.latest.length === 0 && !skel);
   if (!showRows) return;
 
   const favInner = $("favRowInner");
@@ -34,19 +46,11 @@ export function renderRows() {
 
   const histInner = $("historyRowInner");
   histInner.innerHTML = "";
-  watchHistory.forEach((h) => histInner.appendChild(makeCard(h, { showRating: false, history: true })));
+  watchHistory.forEach((h) => histInner.appendChild(makeHistoryCard(h)));
 
-  const recoInner = $("recoRowInner");
-  recoInner.innerHTML = "";
-  reco.forEach((it) => recoInner.appendChild(makeCard(it)));
-
-  const trendInner = $("trendingRowInner");
-  trendInner.innerHTML = "";
-  ex.trending.forEach((it) => trendInner.appendChild(makeCard(it)));
-
-  const latestInner = $("latestRowInner");
-  latestInner.innerHTML = "";
-  ex.latest.forEach((it) => latestInner.appendChild(makeCard(it)));
+  fillRow($("recoRowInner"), reco, recoWait);
+  fillRow($("trendingRowInner"), ex.trending, skel);
+  fillRow($("latestRowInner"), ex.latest, skel);
 }
 
 // ============ RENDER: GÉNEROS ============
@@ -332,6 +336,17 @@ export function setMediaType(t) {
   renderAll();
   loadRecommendations();
   window.scrollTo({ top: 0 });
+  animateTab();
+}
+
+// Entrada suave del contenido al cambiar de pestaña (escalonada de arriba abajo)
+function animateTab() {
+  if (reduceMotion) return;
+  const m = $("main");
+  m.classList.remove("tab-enter");
+  void m.offsetWidth;
+  m.classList.add("tab-enter");
+  setTimeout(() => m.classList.remove("tab-enter"), 700);
 }
 
 export function goHome() {

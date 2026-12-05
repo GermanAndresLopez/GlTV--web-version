@@ -1,10 +1,10 @@
 /* Modal de detalle: ficha, episodios, vistos, similares y enrutado por hash. */
-import { makeCard, updateFavButtons } from "./cards.js";
+import { makeCard, popEl, updateFavButtons } from "./cards.js";
 import { buildSeasonsMap, fetchMeta } from "./catalog.js";
 import { ANIME_GENRES, KITSU_BASE, META_BASE } from "./config.js";
 import { openSourceModal } from "./sources.js";
 import { isWatched, setWatched, state, watchHistory } from "./state.js";
-import { $, cleanImg, cleanYear, escapeHtml, fetchJson, metaToItem, posterSized } from "./util.js";
+import { $, cleanImg, cleanYear, escapeHtml, fetchJson, haptic, metaToItem, posterSized } from "./util.js";
 
 export let pushedDetailHash = false;
 
@@ -245,6 +245,7 @@ export function renderEpisodes() {
       chk.setAttribute("aria-pressed", String(on));
       chk.setAttribute("aria-label", checkLabel(ep.ep, on));
       chk.title = on ? "Visto" : "Marcar como visto";
+      if (on) { haptic(10); popEl(chk); }
     });
 
     row.appendChild(btn);

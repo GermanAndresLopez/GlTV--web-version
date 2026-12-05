@@ -373,8 +373,15 @@ main { padding-top: var(--topbar-h); }
 }
 .card-year { font-size: 12px; font-weight: 700; color: var(--subtext); min-height: 1em; }
 .card-year:empty { display: none; }
-/* En "Seguir viendo" el título sube para no taparse con el chip T·E y el botón ▶ */
-.card.is-history .card-title { padding-bottom: 44px; }
+/* "Seguir viendo": tarjeta horizontal con miniatura, episodio y tiempo restante */
+.poster-row .card.card-wide { flex: 0 0 clamp(230px, 24vw, 310px); aspect-ratio: 16 / 9; }
+.card-wide .card-img { width: 100%; height: 100%; object-fit: cover; }
+.card-wide .card-title { padding: 40px 58px 12px 12px; }
+.card-wide .card-name { font-size: 14px; -webkit-line-clamp: 1; }
+.card-sub { font-size: 12px; font-weight: 700; color: var(--subtext); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.card-sub:empty { display: none; }
+.card-wide .card-resume { right: 10px; bottom: 12px; width: 36px; height: 36px; font-size: 14px; }
+@media (max-width: 700px) { .poster-row .card.card-wide { flex: 0 0 64vw; max-width: 280px; } }
 
 /* blur-up de imágenes */
 .card .card-img { opacity: 0; filter: blur(8px); transform: scale(1.04); transition: opacity .35s ease, filter .45s ease, transform .45s ease; }
@@ -1184,3 +1191,46 @@ h1, h2, h3 { text-wrap: balance; line-height: 1.15; }
   .hero-enter, .detail-modal { animation: none !important; }
   .hover-preview { transition: none; }
 }
+
+
+/* ==========================================================================
+   ARRASTRAR PARA RECARGAR, VOLVER ARRIBA, MICRO-ANIMACIONES, TRANSICIÓN DE PESTAÑAS
+   ========================================================================== */
+html { overscroll-behavior-y: contain; } /* el "arrastrar para recargar" nativo lo reemplaza el propio */
+
+.ptr {
+  position: fixed; top: var(--topbar-h); left: 50%; margin-left: -20px; z-index: 95;
+  width: 40px; height: 40px; border-radius: 50%;
+  background: var(--surface0); border: 1px solid var(--surface2); box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transform: translateY(-56px); pointer-events: none;
+}
+.ptr-arrow { font-size: 18px; font-weight: 800; transition: transform .2s ease; }
+.ptr.armed .ptr-arrow { transform: rotate(180deg); color: var(--accent); }
+.ptr-spin { display: none; width: 20px; height: 20px; border: 3px solid var(--surface2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+.ptr.loading .ptr-arrow { display: none; }
+.ptr.loading .ptr-spin { display: block; }
+
+.to-top {
+  position: fixed; right: 16px; bottom: 20px; z-index: 80;
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--surface2);
+  background: rgba(30,30,30,.92); color: var(--text); font-size: 20px; font-weight: 800;
+  box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  animation: fadeIn .2s ease;
+}
+.to-top:hover { background: var(--surface1); }
+@media (max-width: 700px) { .to-top { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); right: 12px; } }
+
+/* rebote al confirmar (Mi lista, episodio visto) */
+.pop { animation: favPop .38s cubic-bezier(.3,1.6,.5,1); }
+@keyframes favPop { 0% { transform: scale(1); } 40% { transform: scale(1.32); } 100% { transform: scale(1); } }
+
+/* entrada escalonada al cambiar de pestaña (sin estado final forzado: no afecta al sticky) */
+main.tab-enter > * { animation: tabIn .34s cubic-bezier(.2,.8,.2,1) backwards; }
+main.tab-enter > :nth-child(2) { animation-delay: .04s; }
+main.tab-enter > :nth-child(3) { animation-delay: .07s; }
+main.tab-enter > :nth-child(4) { animation-delay: .10s; }
+main.tab-enter > :nth-child(5) { animation-delay: .13s; }
+main.tab-enter > :nth-child(n+6) { animation-delay: .16s; }
+@keyframes tabIn { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .pop, main.tab-enter > * { animation: none; } }

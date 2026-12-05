@@ -7,6 +7,14 @@ import { loadMore } from "./feed.js";
 import { addSearchHistory, clearFavorites, clearSearchHistory, clearWatchHistory, favorites, isFavorite, saveFavorites, saveSettings, saveWatchHistory, searchHistory, setWatched, settings, sourcePrefs, state, store, watchHistory, watched } from "./state.js";
 import { $, showToast } from "./util.js";
 
+// Borra la caché de catálogos y recarga la app (botón de Ajustes y arrastrar para recargar)
+export function reloadCatalogs() {
+  Object.keys(localStorage)
+    .filter((k) => /^gltv_(trending_|row_|anime_catalog|anime_meta)/.test(k))
+    .forEach((k) => localStorage.removeItem(k));
+  location.reload();
+}
+
 // ============ AJUSTES ============
 export function openSettings() {
   renderSettings();
@@ -168,12 +176,7 @@ export function setupExtras() {
   armConfirm($("setClearList"), () => {
     clearFavorites(); renderRows(); updateFavButtons(); renderSettings(); showToast("Mi lista vaciada");
   });
-  $("setClearCache").addEventListener("click", () => {
-    Object.keys(localStorage)
-      .filter((k) => /^gltv_(trending_|row_|anime_catalog|anime_meta)/.test(k))
-      .forEach((k) => localStorage.removeItem(k));
-    location.reload();
-  });
+  $("setClearCache").addEventListener("click", reloadCatalogs);
 
   // Instalación
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; updateInstallUi(); });

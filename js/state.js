@@ -2,6 +2,7 @@
 import { renderRows } from "./browse.js";
 import { updateFavButtons } from "./cards.js";
 import { loadRecommendations } from "./reco.js";
+import { haptic } from "./util.js";
 
 // ============ ESTADO ============
 export const state = {
@@ -14,6 +15,7 @@ export const state = {
   },
   rawAnimeCatalog: [],
   reco: { movie: [], tv: [], anime: [] }, // "Recomendados para ti"
+  recoLoading: { movie: false, tv: false, anime: false },
   heroIndex: 0,
   selectedGenre: "",
   selectedGenreLabel: "",
@@ -88,7 +90,10 @@ export function toggleFavorite(item) {
   if (!item.imdbId) return;
   const i = favorites.findIndex((f) => f.imdbId === item.imdbId);
   if (i >= 0) favorites.splice(i, 1);
-  else favorites.unshift({ imdbId: item.imdbId, title: item.title || "", poster: item.poster || "", type: item.type || "movie" });
+  else {
+    haptic(14);
+    favorites.unshift({ imdbId: item.imdbId, title: item.title || "", poster: item.poster || "", type: item.type || "movie" });
+  }
   saveFavorites();
   renderRows();
   updateFavButtons();
@@ -107,6 +112,8 @@ export function addToWatchHistory(item) {
     entry.progress = prev.progress || 0;
     entry.position = prev.position || 0;
     entry.duration = prev.duration || 0;
+    entry.thumb = prev.thumb;
+    entry.thumbFor = prev.thumbFor;
   }
   watchHistory.unshift(entry);
   if (watchHistory.length > 15) watchHistory.length = 15;

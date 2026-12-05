@@ -6,6 +6,11 @@ export const $ = (id) => document.getElementById(id);
 
 export const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+// Vibración corta de confirmación (solo donde existe; iOS Safari no la soporta)
+export function haptic(ms = 12) {
+  try { if (!reduceMotion) navigator.vibrate?.(ms); } catch {}
+}
+
 // Sin tildes y en minúsculas: "pokémon" encuentra "Pokemon"
 export const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
