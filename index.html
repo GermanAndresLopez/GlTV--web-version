@@ -91,6 +91,10 @@
     <h2 class="row-title">Seguir viendo</h2>
     <div class="poster-row" id="historyRowInner"></div>
   </section>
+  <section class="row-section" id="recoRow" hidden>
+    <h2 class="row-title">Recomendados para ti</h2>
+    <div class="poster-row" id="recoRowInner"></div>
+  </section>
   <section class="row-section" id="trendingRow" hidden>
     <h2 class="row-title">Tendencias</h2>
     <div class="poster-row" id="trendingRowInner"></div>
@@ -111,7 +115,7 @@
     <div class="media-grid" id="mediaGrid"></div>
     <div class="search-results" id="searchResults" hidden></div>
     <div class="feed-footer" id="feedFooter">
-      <div class="spinner-wrap" id="gridSpinner" hidden><div class="spinner"></div></div>
+      <div class="media-grid feed-skel" id="gridSpinner" aria-hidden="true" hidden><div class="card skeleton" aria-hidden="true"></div><div class="card skeleton" aria-hidden="true"></div><div class="card skeleton" aria-hidden="true"></div><div class="card skeleton" aria-hidden="true"></div><div class="card skeleton" aria-hidden="true"></div><div class="card skeleton" aria-hidden="true"></div></div>
       <div class="feed-error" id="feedError" hidden>
         <span>No se pudieron cargar más títulos.</span>
         <button class="btn btn-secondary" id="feedRetry">↻ Reintentar</button>
@@ -143,7 +147,7 @@
           <h3>Episodios</h3>
           <select class="season-select" id="seasonSelect" aria-label="Temporada"></select>
         </div>
-        <div class="spinner-wrap" id="episodesSpinner" hidden><div class="spinner"></div></div>
+        <div id="episodesSpinner" aria-hidden="true" hidden><div class="episode-skel"></div><div class="episode-skel"></div><div class="episode-skel"></div><div class="episode-skel"></div></div>
         <div class="episode-list" id="episodeList"></div>
       </div>
       <section class="similar-section" id="similarSection" hidden>

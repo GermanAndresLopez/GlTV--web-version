@@ -4,6 +4,7 @@ import { enrichAnimeVisible, fetchAnimeCatalog, fetchTrending } from "./catalog.
 import { ANIME_GENRES, MOVIE_GENRES, TV_GENRES } from "./config.js";
 import { feedBase, feedCanLoadMore, feedItems, loadMore, maybeLoadMore, resetFeed } from "./feed.js";
 import { renderHero } from "./hero.js";
+import { loadRecommendations } from "./reco.js";
 import { doSearch } from "./search.js";
 import { favorites, isBrowsing, isSearching, state, store, watchHistory } from "./state.js";
 import { $, announce, escapeHtml, sortItems } from "./util.js";
@@ -21,6 +22,8 @@ export function renderRows() {
   const ex = state.extraRows[state.mediaType];
   $("favRow").hidden = !showRows || favorites.length === 0;
   $("historyRow").hidden = !showRows || watchHistory.length === 0;
+  const reco = state.reco[state.mediaType];
+  $("recoRow").hidden = !showRows || reco.length === 0;
   $("trendingRow").hidden = !showRows || ex.trending.length === 0;
   $("latestRow").hidden = !showRows || ex.latest.length === 0;
   if (!showRows) return;
@@ -32,6 +35,10 @@ export function renderRows() {
   const histInner = $("historyRowInner");
   histInner.innerHTML = "";
   watchHistory.forEach((h) => histInner.appendChild(makeCard(h, { showRating: false, history: true })));
+
+  const recoInner = $("recoRowInner");
+  recoInner.innerHTML = "";
+  reco.forEach((it) => recoInner.appendChild(makeCard(it)));
 
   const trendInner = $("trendingRowInner");
   trendInner.innerHTML = "";
@@ -323,6 +330,7 @@ export function setMediaType(t) {
   else if (!state.trending[t].length) fetchTrending(t === "movie" ? "movie" : "series");
   saveUiState();
   renderAll();
+  loadRecommendations();
   window.scrollTo({ top: 0 });
 }
 

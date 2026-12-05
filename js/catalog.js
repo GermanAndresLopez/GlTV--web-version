@@ -1,5 +1,6 @@
 /* Catálogos y metadatos: populares, filas temáticas, anime de Vimeus y meta del addon. */
 import { onTabDataChanged, renderAll, renderGrid, renderRows } from "./browse.js";
+import { updateCardYear } from "./cards.js";
 import { CACHE_MAX_AGE, CINEMETA, META_BASE } from "./config.js";
 import { searchAnimeLocal } from "./search.js";
 import { isSearching, state, store } from "./state.js";
@@ -129,6 +130,7 @@ export async function enrichAnimeVisible(items) {
         description: meta?.description || meta?.synopsis || "",
       };
       Object.assign(it, animeMeta[it.imdbId]);
+      updateCardYear(it.imdbId, it.year);
       done++;
     }
   };

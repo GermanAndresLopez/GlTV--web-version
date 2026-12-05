@@ -350,18 +350,49 @@ main { padding-top: var(--topbar-h); }
 .card-title {
   position: absolute;
   left: 0; right: 0; bottom: 0;
-  padding: 26px 10px 8px;
-  font-size: 13px;
-  font-weight: 800;
-  background: linear-gradient(to top, rgba(0,0,0,.9), transparent);
-  opacity: 0;
-  transition: opacity .18s;
+  padding: 30px 8px 7px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: linear-gradient(to top, rgba(0,0,0,.92) 35%, transparent);
   pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.card:hover .card-title, .card:focus-visible .card-title { opacity: 1; }
+.card-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.card-year { font-size: 11px; font-weight: 700; color: var(--subtext); min-height: 1em; }
+.card-year:empty { display: none; }
+/* En "Seguir viendo" el título sube para no taparse con el chip T·E y el botón ▶ */
+.card.is-history .card-title { padding-bottom: 44px; }
+
+/* blur-up de imágenes */
+.card .card-img { opacity: 0; filter: blur(8px); transform: scale(1.04); transition: opacity .35s ease, filter .45s ease, transform .45s ease; }
+.card.img-loaded .card-img { opacity: 1; filter: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { .card .card-img { transition: none; filter: none; transform: none; } }
+
+/* flechas de scroll de las filas (escritorio) */
+.row-wrap { position: relative; }
+.row-arrow {
+  position: absolute; top: 4px; bottom: 14px; z-index: 5;
+  width: 44px; border: none; color: var(--text); font-size: 26px; font-weight: 800;
+  background: linear-gradient(to right, rgba(20,20,20,.9), transparent);
+  opacity: 0; transition: opacity .18s; cursor: pointer;
+}
+.row-arrow.next { right: 0; background: linear-gradient(to left, rgba(20,20,20,.9), transparent); }
+.row-arrow.prev { left: 0; }
+.row-wrap:hover .row-arrow:not([hidden]), .row-arrow:focus-visible { opacity: 1; }
+.row-arrow[hidden] { display: none; }
+@media (hover: none), (max-width: 700px) { .row-arrow { display: none; } }
+
+/* esqueleto de episodios */
+.episode-skel { height: 84px; border-radius: var(--radius); margin-bottom: 4px;
+  background: linear-gradient(100deg, var(--surface0) 30%, var(--surface1) 50%, var(--surface0) 70%);
+  background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+.poster-row.is-loading { overflow: hidden; }
 
 .card-rating {
   position: absolute;

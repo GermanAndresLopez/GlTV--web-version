@@ -4,6 +4,8 @@ import { fetchAnimeCatalog, fetchExtraRows, fetchTrending } from "./catalog.js";
 import { openDetailById } from "./detail.js";
 import { setupEvents } from "./events.js";
 import { loadMore } from "./feed.js";
+import { loadRecommendations } from "./reco.js";
+import { setupRowArrows } from "./rows.js";
 import { doSearch } from "./search.js";
 import { setupExtras } from "./settings.js";
 import { isSearching, state } from "./state.js";
@@ -23,6 +25,8 @@ export function init() {
   fetchExtraRows("movie");
   fetchExtraRows("series");
   fetchAnimeCatalog();
+  setupRowArrows();
+  loadRecommendations();
 
   // Retomar donde ibas: género o búsqueda activa de la sesión anterior
   if (state.selectedGenre !== "") loadMore();

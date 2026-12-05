@@ -7,9 +7,16 @@ import { isFavorite, state, toggleFavorite } from "./state.js";
 import { $, posterSized } from "./util.js";
 
 // ============ RENDER: TARJETAS ============
+const yearText = (y) => (y && y !== "N/A" && y !== "0" ? String(y) : "");
+
+// Los animes traen el año después (carga perezosa): actualiza las tarjetas ya dibujadas
+export function updateCardYear(id, year) {
+  document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"] .card-year`)
+    .forEach((el) => { el.textContent = yearText(year); });
+}
 export function makeCard(item, { showRating = true, history = false } = {}) {
   const card = document.createElement("article");
-  card.className = "card";
+  card.className = "card" + (history ? " is-history" : "");
   card.tabIndex = 0;
   card.dataset.id = item.imdbId;
   card.setAttribute("aria-label", item.title);
@@ -18,8 +25,15 @@ export function makeCard(item, { showRating = true, history = false } = {}) {
   if (poster) {
     const img = document.createElement("img");
     img.loading = "lazy";
+    img.decoding = "async";
     img.alt = item.title;
+    // srcset: w185 en pantallas chicas, w342 en el resto (menos datos en móvil)
+    img.srcset = `${posterSized(item.poster, "w185")} 185w, ${poster} 342w`;
+    img.sizes = "(max-width: 700px) 31vw, 165px";
     img.src = poster;
+    img.className = "card-img";
+    img.addEventListener("load", () => card.classList.add("img-loaded"), { once: true });
+    if (img.complete && img.naturalWidth) card.classList.add("img-loaded");
     img.addEventListener("error", () => {
       img.remove();
       const ph = document.createElement("div");
@@ -52,7 +66,13 @@ export function makeCard(item, { showRating = true, history = false } = {}) {
 
   const title = document.createElement("div");
   title.className = "card-title";
-  title.textContent = item.title;
+  const name = document.createElement("span");
+  name.className = "card-name";
+  name.textContent = item.title;
+  const year = document.createElement("span");
+  year.className = "card-year";
+  year.textContent = yearText(item.year);
+  title.append(name, year);
   card.appendChild(title);
 
   // Extras de "Seguir viendo": chip T·E, botón siguiente episodio y barra de progreso

@@ -1,6 +1,7 @@
 /* Estado global de la app y persistencia en localStorage (Mi lista, historial, vistos, ajustes). */
 import { renderRows } from "./browse.js";
 import { updateFavButtons } from "./cards.js";
+import { loadRecommendations } from "./reco.js";
 
 // ============ ESTADO ============
 export const state = {
@@ -12,6 +13,7 @@ export const state = {
     anime: { trending: [], latest: [] },
   },
   rawAnimeCatalog: [],
+  reco: { movie: [], tv: [], anime: [] }, // "Recomendados para ti"
   heroIndex: 0,
   selectedGenre: "",
   selectedGenreLabel: "",
@@ -90,6 +92,7 @@ export function toggleFavorite(item) {
   saveFavorites();
   renderRows();
   updateFavButtons();
+  loadRecommendations();
 }
 
 export function addToWatchHistory(item) {
