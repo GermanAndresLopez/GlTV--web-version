@@ -822,11 +822,12 @@ main { padding-top: var(--topbar-h); }
   .hero-dots { margin-top: 12px; }
   .hero-content { padding-bottom: 16px; }
 
-  /* --- filtros en una sola línea: chips scrolleables + orden compacto --- */
-  .filters-row { padding: 10px var(--page-pad) 0; gap: 8px; }
-  .genre-chips { padding-bottom: 2px; }
-  .chip { font-size: 12.5px; padding: 5px 12px; }
-  .sort-select { font-size: 12px; padding: 6px 6px; max-width: 108px; }
+  /* --- filtros en dos filas: chips arriba, década y orden debajo --- */
+  .filters-row { flex-wrap: wrap; padding: 10px var(--page-pad) 10px; gap: 10px 8px; }
+  /* Fila 1: chips de género con scroll; fila 2: década y orden repartidos a lo ancho */
+  .genre-chips { flex: 1 0 100%; gap: 10px; padding: 2px 0 4px; }
+  .chip { font-size: 13px; padding: 7px 14px; }
+  .sort-select { flex: 1 1 0; min-width: 0; font-size: 13px; padding: 9px 10px; max-width: none; }
 
   /* --- secciones y títulos con menos aire --- */
   .row-section { padding-top: 10px; }
